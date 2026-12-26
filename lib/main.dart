@@ -1,0 +1,72 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import 'app.dart';
+import 'providers/auth_provider.dart';
+import 'providers/history_provider.dart';
+import 'providers/report_provider.dart';
+import 'providers/schedule_provider.dart';
+import 'providers/settings_provider.dart';
+import 'providers/sleep_session_provider.dart';
+import 'services/audio_service.dart';
+import 'services/auth_service.dart';
+import 'services/device_admin_service.dart';
+import 'services/firebase_bootstrap.dart';
+import 'services/firestore_service.dart';
+import 'services/itunes_service.dart';
+import 'services/local_cache_service.dart';
+import 'services/notification_service.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+
+  await FirebaseBootstrap.initialize();
+  final localCache = await LocalCacheService.create();
+  final notificationService = NotificationService();
+  await notificationService.initialize();
+
+  final authService = AuthService(localCache);
+  final firestoreService = FirestoreService(localCache);
+  final itunesService = ItunesService(localCache);
+  final audioService = SleepAudioService(itunesService);
+  final deviceAdminService = DeviceAdminService();
+
+  runApp(
+    MultiProvider(
+      providers: [
+        Provider<LocalCacheService>.value(value: localCache),
+        Provider<NotificationService>.value(value: notificationService),
+        Provider<DeviceAdminService>.value(value: deviceAdminService),
+        ChangeNotifierProvider<SleepAudioService>.value(value: audioService),
+        ChangeNotifierProvider<AuthProvider>(
+          create: (_) => AuthProvider(authService, localCache),
+        ),
+        ChangeNotifierProvider<SettingsProvider>(
+          create: (_) => SettingsProvider(localCache, deviceAdminService),
+        ),
+        ChangeNotifierProvider<ScheduleProvider>(
+          create: (_) => ScheduleProvider(
+            firestoreService,
+            itunesService,
+            notificationService,
+            localCache,
+          ),
+        ),
+        ChangeNotifierProvider<HistoryProvider>(
+          create: (_) => HistoryProvider(firestoreService),
+        ),
+        ChangeNotifierProvider<ReportProvider>(
+          create: (_) => ReportProvider(firestoreService),
+        ),
+        ChangeNotifierProvider<SleepSessionProvider>(
+          create: (_) => SleepSessionProvider(
+            localCache,
+            audioService,
+            deviceAdminService,
+            notificationService,
+          ),
+        ),
+      ],
+      child: const SleeplyApp(),
+    ),
+  );
+}
