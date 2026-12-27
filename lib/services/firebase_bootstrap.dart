@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter_dotenv/flutter_dotenv.dart';
 
 class FirebaseBootstrap {
   FirebaseBootstrap._();
@@ -10,14 +11,14 @@ class FirebaseBootstrap {
 
   static bool get isAvailable => _available;
 
-  static const FirebaseOptions _webOptions = FirebaseOptions(
-    apiKey: 'AIzaSyCJfJIKBEf3idbJGFaqgqNfC6tkUCIhOK8',
-    appId: '1:812593179124:web:c85432872c344a81cb31a1',
-    messagingSenderId: '812593179124',
-    projectId: 'sleeply-2ad91',
-    authDomain: 'sleeply-2ad91.firebaseapp.com',
-    storageBucket: 'sleeply-2ad91.firebasestorage.app',
-  );
+  static FirebaseOptions get _webOptions => FirebaseOptions(
+        apiKey: dotenv.env['FIREBASE_WEB_API_KEY'] ?? '',
+        appId: dotenv.env['FIREBASE_WEB_APP_ID'] ?? '',
+        messagingSenderId: dotenv.env['FIREBASE_MESSAGING_SENDER_ID'] ?? '',
+        projectId: dotenv.env['FIREBASE_PROJECT_ID'] ?? '',
+        authDomain: dotenv.env['FIREBASE_AUTH_DOMAIN'] ?? '',
+        storageBucket: dotenv.env['FIREBASE_STORAGE_BUCKET'] ?? '',
+      );
 
   /// Menginisialisasi Firebase untuk Web (FirebaseOptions) dan Mobile (google-services.json).
   static Future<void> initialize() async {
