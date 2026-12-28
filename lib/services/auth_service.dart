@@ -21,7 +21,9 @@ class AuthService {
               ? fbUser.displayName!
               : _nameFromEmail(fbUser.email ?? 'Pengguna Sleeply'),
           email: fbUser.email ?? '',
-          avatar: _cache.getUser()?.avatar ?? fbUser.photoURL,
+          avatar: _cache.getUserAvatar(fbUser.uid) ??
+              _cache.getUser()?.avatar ??
+              fbUser.photoURL,
           provider: fbUser.providerData
                   .any((p) => p.providerId == GoogleAuthProvider.PROVIDER_ID)
               ? 'google'
@@ -47,17 +49,19 @@ class AuthService {
             ? user.displayName!
             : _nameFromEmail(email),
         email: user.email ?? email.trim(),
-        avatar: user.photoURL,
+        avatar: _cache.getUserAvatar(user.uid) ?? user.photoURL,
         provider: 'email',
       );
       await _cache.saveUser(profile);
       return profile;
     }
 
+    final uid = 'local-${email.trim().hashCode}';
     final profile = UserProfile(
-      uid: 'local-${email.trim().hashCode}',
+      uid: uid,
       name: _nameFromEmail(email),
       email: email.trim(),
+      avatar: _cache.getUserAvatar(uid),
       provider: 'email',
     );
     await _cache.saveUser(profile);
@@ -80,16 +84,19 @@ class AuthService {
         uid: user.uid,
         name: name.trim(),
         email: user.email ?? email.trim(),
+        avatar: _cache.getUserAvatar(user.uid),
         provider: 'email',
       );
       await _cache.saveUser(profile);
       return profile;
     }
 
+    final uid = 'local-${DateTime.now().millisecondsSinceEpoch}';
     final profile = UserProfile(
-      uid: 'local-${DateTime.now().millisecondsSinceEpoch}',
+      uid: uid,
       name: name.trim(),
       email: email.trim(),
+      avatar: _cache.getUserAvatar(uid),
       provider: 'email',
     );
     await _cache.saveUser(profile);
@@ -109,7 +116,7 @@ class AuthService {
         uid: fbUser.uid,
         name: fbUser.displayName ?? 'Pengguna Google',
         email: fbUser.email ?? '',
-        avatar: fbUser.photoURL,
+        avatar: _cache.getUserAvatar(fbUser.uid) ?? fbUser.photoURL,
         provider: 'google',
       );
       await _cache.saveUser(profile);
@@ -138,24 +145,57 @@ class AuthService {
       uid: fbUser.uid,
       name: fbUser.displayName ?? googleUser.displayName ?? 'Pengguna Google',
       email: fbUser.email ?? googleUser.email,
-      avatar: fbUser.photoURL ?? googleUser.photoUrl,
+      avatar: _cache.getUserAvatar(fbUser.uid) ??
+          fbUser.photoURL ??
+          googleUser.photoUrl,
       provider: 'google',
     );
     await _cache.saveUser(profile);
     return profile;
   }
 
-  Future<void> updateProfile(UserProfile updated) async {
+  Future<UserProfile> updateProfile(UserProfile updated) async {
+    UserProfile savedProfile = updated;
+
+    if (updated.avatar == null || updated.avatar!.trim().isEmpty) {
+      await _cache.removeUserAvatar(updated.uid);
+      savedProfile = updated.copyWith(clearAvatar: true);
+    } else {
+      final persistentAvatar = await _cache.persistUserAvatar(
+        uid: updated.uid,
+        sourcePath: updated.avatar!,
+      );
+      savedProfile = updated.copyWith(avatar: persistentAvatar);
+    }
+
     if (FirebaseBootstrap.isAvailable) {
       final fbUser = FirebaseAuth.instance.currentUser;
       if (fbUser != null) {
-        await fbUser.updateDisplayName(updated.name);
+        await fbUser.updateDisplayName(savedProfile.name);
       }
     }
-    await _cache.saveUser(updated);
+
+    await _cache.saveUser(savedProfile);
+    return savedProfile;
   }
 
   Future<void> signOut() async {
+    // Migrasikan foto lama dari cache image_picker sebelum data sesi dihapus.
+    final currentProfile = _cache.getUser();
+    final currentAvatar = currentProfile?.avatar;
+    if (currentProfile != null &&
+        currentAvatar != null &&
+        currentAvatar.trim().isNotEmpty) {
+      try {
+        await _cache.persistUserAvatar(
+          uid: currentProfile.uid,
+          sourcePath: currentAvatar,
+        );
+      } catch (_) {
+        // Jangan menggagalkan logout apabila file lama sudah tidak tersedia.
+      }
+    }
+
     if (FirebaseBootstrap.isAvailable) {
       await FirebaseAuth.instance.signOut();
       if (_googleInitialized) {
@@ -164,6 +204,8 @@ class AuthService {
         } catch (_) {}
       }
     }
+
+    // Foto per akun tidak dihapus saat logout.
     await _cache.saveUser(null);
     await _cache.setOnboarded(false);
   }

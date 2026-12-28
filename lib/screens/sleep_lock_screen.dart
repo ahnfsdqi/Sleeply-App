@@ -1,10 +1,9 @@
-import 'dart:io';
 import 'dart:ui';
-import 'package:flutter/foundation.dart';
+
 import 'package:flutter/material.dart';
-import 'package:image_picker/image_picker.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:provider/provider.dart';
+
 import '../providers/schedule_provider.dart';
 import '../providers/settings_provider.dart';
 import '../providers/sleep_session_provider.dart';
@@ -12,7 +11,6 @@ import '../services/audio_service.dart';
 import '../theme/sleeply_theme.dart';
 import '../utils/date_formatters.dart';
 import '../widgets/modals/math_unlock_modal.dart';
-import '../widgets/sleeply_toast.dart';
 
 class SleepLockScreen extends StatefulWidget {
   const SleepLockScreen({
@@ -31,46 +29,22 @@ class SleepLockScreen extends StatefulWidget {
 }
 
 class _SleepLockScreenState extends State<SleepLockScreen> {
-  static const List<List<Color>> _wallpapers = [
-    [Color(0xFF312E81), Color(0xFF1E1B4B), Color(0xFF090A0F)],
-    [Color(0xFF0F766E), Color(0xFF134E4A), Color(0xFF070B0E)],
-    [Color(0xFF581C87), Color(0xFF2E1065), Color(0xFF09070F)],
-    [Color(0xFF9A3412), Color(0xFF431407), Color(0xFF09080A)],
-  ];
-
   @override
   void initState() {
     super.initState();
+
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final schedProv = context.read<ScheduleProvider>();
       final settings = context.read<SettingsProvider>().settings;
       final track = schedProv.getActiveSleepTrack(settings);
-      context.read<SleepAudioService>().playItunesTrack(
-            track,
-            context: 'sleep-lock',
-            loop: true,
-            fadeIn: true,
-          );
-    });
-  }
 
-  Future<void> _cycleOrUploadWallpaper() async {
-    final settingsProv = context.read<SettingsProvider>();
-    final nextIdx = (settingsProv.settings.lockWallpaperIndex + 1) % 4;
-    if (nextIdx == 0 && !kIsWeb) {
-      final picked = await ImagePicker().pickImage(
-        source: ImageSource.gallery,
-        maxWidth: 1080,
-        imageQuality: 85,
+      context.read<SleepAudioService>().playItunesTrack(
+        track,
+        context: 'sleep-lock',
+        loop: true,
+        fadeIn: true,
       );
-      if (picked != null) {
-        await settingsProv.setCustomLockWallpaper(picked.path);
-        if (mounted) showSleeplyToast(context, 'Wallpaper kustom diterapkan');
-        return;
-      }
-    }
-    await settingsProv.cycleLockWallpaper();
-    if (mounted) showSleeplyToast(context, 'Wallpaper layar kunci diganti');
+    });
   }
 
   @override
@@ -81,36 +55,43 @@ class _SleepLockScreenState extends State<SleepLockScreen> {
     final audio = context.watch<SleepAudioService>();
 
     final track = schedProv.getActiveSleepTrack(settings);
-    final waketime = sessionProv.activeSession?.waketime ??
+
+    final waketime =
+        sessionProv.activeSession?.waketime ??
         schedProv.activeSchedule?.waketime ??
         '05:30';
+
     final now = DateTime.now();
     final clockStr = DateFormatters.formatHHMM(now);
     final dateStr = DateFormatters.formatFullIndonesianDate(now);
-    final customPath = settings.customLockWallpaperPath;
-    final colors = _wallpapers[settings.lockWallpaperIndex % _wallpapers.length];
 
     return Scaffold(
       backgroundColor: const Color(0xFF07080D),
       body: Stack(
         fit: StackFit.expand,
         children: [
-          if (customPath != null && customPath.isNotEmpty && !kIsWeb)
-            Image.file(File(customPath), fit: BoxFit.cover)
-          else
-            Container(
-              decoration: BoxDecoration(
-                gradient: RadialGradient(
-                  center: const Alignment(-0.4, -0.5),
-                  radius: 1.2,
-                  colors: colors,
-                ),
+          // BACKGROUND SLEEP LOCK
+          Container(
+            decoration: const BoxDecoration(
+              gradient: RadialGradient(
+                center: Alignment(-0.4, -0.5),
+                radius: 1.2,
+                colors: [
+                  Color(0xFF312E81),
+                  Color(0xFF1E1B4B),
+                  Color(0xFF090A0F),
+                ],
               ),
             ),
+          ),
+
+          // BACKGROUND BLUR
           BackdropFilter(
             filter: ImageFilter.blur(sigmaX: 28, sigmaY: 28),
             child: Container(color: Colors.black.withValues(alpha: 0.72)),
           ),
+
+          // MAIN CONTENT
           SafeArea(
             child: Center(
               child: ConstrainedBox(
@@ -123,56 +104,21 @@ class _SleepLockScreenState extends State<SleepLockScreen> {
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(
-                            'SLEEPLY LOCK',
-                            style: TextStyle(
-                              fontSize: 10.5,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: 1.2,
-                              color: Colors.white.withValues(alpha: 0.45),
-                            ),
+                      // HEADER
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          'SLEEPLY LOCK',
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 1.2,
+                            color: Colors.white.withValues(alpha: 0.45),
                           ),
-                          InkWell(
-                            onTap: _cycleOrUploadWallpaper,
-                            borderRadius: BorderRadius.circular(999),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 7,
-                              ),
-                              decoration: BoxDecoration(
-                                color: Colors.white.withValues(alpha: 0.08),
-                                borderRadius: BorderRadius.circular(999),
-                                border: Border.all(
-                                  color: Colors.white.withValues(alpha: 0.18),
-                                ),
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: const [
-                                  Icon(
-                                    LucideIcons.image,
-                                    size: 13,
-                                    color: Colors.white70,
-                                  ),
-                                  SizedBox(width: 6),
-                                  Text(
-                                    'Ganti Wallpaper',
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w600,
-                                      color: Colors.white70,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ],
+                        ),
                       ),
+
+                      // CLOCK AND DATE
                       Column(
                         children: [
                           Container(
@@ -191,7 +137,9 @@ class _SleepLockScreenState extends State<SleepLockScreen> {
                               color: Colors.white,
                             ),
                           ),
+
                           const SizedBox(height: 12),
+
                           Text(
                             clockStr,
                             style: const TextStyle(
@@ -202,7 +150,9 @@ class _SleepLockScreenState extends State<SleepLockScreen> {
                               fontFeatures: [FontFeature.tabularFigures()],
                             ),
                           ),
+
                           const SizedBox(height: 6),
+
                           Text(
                             dateStr,
                             style: TextStyle(
@@ -213,6 +163,8 @@ class _SleepLockScreenState extends State<SleepLockScreen> {
                           ),
                         ],
                       ),
+
+                      // SLEEP STATUS AND MUSIC
                       Column(
                         children: [
                           const Text(
@@ -223,7 +175,9 @@ class _SleepLockScreenState extends State<SleepLockScreen> {
                               color: Colors.white,
                             ),
                           ),
+
                           const SizedBox(height: 4),
+
                           Row(
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
@@ -232,7 +186,9 @@ class _SleepLockScreenState extends State<SleepLockScreen> {
                                 size: 14,
                                 color: Color(0xFFA79BFF),
                               ),
+
                               const SizedBox(width: 6),
+
                               Text(
                                 'Sleep Lock Aktif',
                                 style: TextStyle(
@@ -243,7 +199,10 @@ class _SleepLockScreenState extends State<SleepLockScreen> {
                               ),
                             ],
                           ),
+
                           const SizedBox(height: 16),
+
+                          // WAKE ALARM
                           Container(
                             padding: const EdgeInsets.symmetric(
                               horizontal: 16,
@@ -264,20 +223,27 @@ class _SleepLockScreenState extends State<SleepLockScreen> {
                                   size: 14,
                                   color: SleeplyColors.accentYellow,
                                 ),
+
                                 const SizedBox(width: 8),
+
                                 Text(
                                   'Alarm Bangun $waketime',
                                   style: const TextStyle(
                                     fontSize: 12.5,
                                     fontWeight: FontWeight.w700,
                                     color: Colors.white,
-                                    fontFeatures: [FontFeature.tabularFigures()],
+                                    fontFeatures: [
+                                      FontFeature.tabularFigures(),
+                                    ],
                                   ),
                                 ),
                               ],
                             ),
                           ),
+
                           const SizedBox(height: 14),
+
+                          // CURRENT SLEEP MUSIC
                           Container(
                             width: double.infinity,
                             padding: const EdgeInsets.symmetric(
@@ -299,9 +265,7 @@ class _SleepLockScreenState extends State<SleepLockScreen> {
                                   decoration: BoxDecoration(
                                     color: SleeplyColors.primary,
                                     shape: BoxShape.circle,
-                                    border: Border.all(
-                                      color: Colors.white24,
-                                    ),
+                                    border: Border.all(color: Colors.white24),
                                   ),
                                   child: const Icon(
                                     LucideIcons.music,
@@ -309,7 +273,9 @@ class _SleepLockScreenState extends State<SleepLockScreen> {
                                     color: SleeplyColors.ink,
                                   ),
                                 ),
+
                                 const SizedBox(width: 12),
+
                                 Expanded(
                                   child: Column(
                                     crossAxisAlignment:
@@ -321,10 +287,12 @@ class _SleepLockScreenState extends State<SleepLockScreen> {
                                           fontSize: 9.5,
                                           fontWeight: FontWeight.w800,
                                           letterSpacing: 0.8,
-                                          color: Colors.white
-                                              .withValues(alpha: 0.55),
+                                          color: Colors.white.withValues(
+                                            alpha: 0.55,
+                                          ),
                                         ),
                                       ),
+
                                       Text(
                                         track.title,
                                         maxLines: 1,
@@ -335,16 +303,18 @@ class _SleepLockScreenState extends State<SleepLockScreen> {
                                           color: Colors.white,
                                         ),
                                       ),
+
                                       Text(
                                         audio.isOfflineFallback
                                             ? '${track.title} - Mode Offline (Relaksasi Lokal)'
-                                            : '${track.artist} - iTunes Music (Loop)',
+                                            : '${track.artist} - Jamendo Music (Loop)',
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                         style: TextStyle(
                                           fontSize: 11,
-                                          color: Colors.white
-                                              .withValues(alpha: 0.65),
+                                          color: Colors.white.withValues(
+                                            alpha: 0.65,
+                                          ),
                                         ),
                                       ),
                                     ],
@@ -355,6 +325,8 @@ class _SleepLockScreenState extends State<SleepLockScreen> {
                           ),
                         ],
                       ),
+
+                      // EMERGENCY BUTTON AND WAKE SIMULATION
                       Column(
                         children: [
                           SizedBox(
@@ -368,8 +340,9 @@ class _SleepLockScreenState extends State<SleepLockScreen> {
                               ),
                               style: OutlinedButton.styleFrom(
                                 minimumSize: const Size.fromHeight(46),
-                                backgroundColor:
-                                    Colors.white.withValues(alpha: 0.09),
+                                backgroundColor: Colors.white.withValues(
+                                  alpha: 0.09,
+                                ),
                                 side: BorderSide(
                                   color: Colors.white.withValues(alpha: 0.22),
                                 ),
@@ -390,7 +363,9 @@ class _SleepLockScreenState extends State<SleepLockScreen> {
                               ),
                             ),
                           ),
+
                           const SizedBox(height: 6),
+
                           TextButton(
                             onPressed: widget.onWakeTimeArrived,
                             child: Text(

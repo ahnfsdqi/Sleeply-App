@@ -104,8 +104,8 @@ class AuthProvider extends ChangeNotifier {
       avatar: avatar,
       clearAvatar: clearAvatar,
     );
-    await _authService.updateProfile(updated);
-    _user = updated;
+    final savedProfile = await _authService.updateProfile(updated);
+    _user = savedProfile;
     notifyListeners();
   }
 

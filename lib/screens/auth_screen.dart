@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:provider/provider.dart';
+
 import '../providers/auth_provider.dart';
 import '../providers/history_provider.dart';
 import '../providers/report_provider.dart';
@@ -15,10 +16,7 @@ import '../widgets/sleeply_mascot.dart';
 import '../widgets/sleeply_toast.dart';
 
 class AuthScreen extends StatefulWidget {
-  const AuthScreen({
-    super.key,
-    required this.onAuthSuccess,
-  });
+  const AuthScreen({super.key, required this.onAuthSuccess});
 
   final VoidCallback onAuthSuccess;
 
@@ -31,8 +29,10 @@ class _AuthScreenState extends State<AuthScreen> {
   bool _obscurePassword = true;
 
   final _nameCtrl = TextEditingController();
-  final _emailCtrl = TextEditingController(text: 'mahasiswa@unida.gontor.ac.id');
-  final _passCtrl = TextEditingController(text: 'sleeply2026');
+  final _emailCtrl = TextEditingController(
+    text: 'mahasiswa@unida.gontor.ac.id',
+  );
+  final _passCtrl = TextEditingController();
 
   String? _nameError;
   String? _emailError;
@@ -49,13 +49,17 @@ class _AuthScreenState extends State<AuthScreen> {
   Future<void> _loadUserDataAndProceed() async {
     final auth = context.read<AuthProvider>();
     final uid = auth.user?.uid;
+
     if (uid == null) return;
+
     final settings = context.read<SettingsProvider>().settings;
+
     await Future.wait([
       context.read<ScheduleProvider>().loadSchedules(uid, settings),
       context.read<HistoryProvider>().loadInitial(uid),
       context.read<ReportProvider>().loadReportData(uid),
     ]);
+
     if (mounted) widget.onAuthSuccess();
   }
 
@@ -73,6 +77,7 @@ class _AuthScreenState extends State<AuthScreen> {
     }
 
     final auth = context.read<AuthProvider>();
+
     final ok = _isRegister
         ? await auth.registerWithEmail(
             _nameCtrl.text,
@@ -82,8 +87,10 @@ class _AuthScreenState extends State<AuthScreen> {
         : await auth.signInWithEmail(_emailCtrl.text, _passCtrl.text);
 
     if (!mounted) return;
+
     if (ok) {
       showSleeplyToast(context, 'Selamat datang, ${auth.user?.name ?? ''}!');
+
       await _loadUserDataAndProceed();
     } else if (auth.errorMessage != null) {
       showSleeplyToast(context, auth.errorMessage!);
@@ -93,12 +100,15 @@ class _AuthScreenState extends State<AuthScreen> {
   Future<void> _handleGoogleSignIn() async {
     final auth = context.read<AuthProvider>();
     final ok = await auth.signInWithGoogle();
+
     if (!mounted) return;
+
     if (ok) {
       showSleeplyToast(
         context,
         'Masuk dengan Google sebagai ${auth.user?.name ?? ''}',
       );
+
       await _loadUserDataAndProceed();
     } else if (auth.errorMessage != null) {
       showSleeplyToast(context, auth.errorMessage!);
@@ -147,9 +157,7 @@ class _AuthScreenState extends State<AuthScreen> {
                               ? 'Daftar Akun Sleeply'
                               : 'Masuk ke Sleeply',
                           textAlign: TextAlign.center,
-                          style: Theme.of(context)
-                              .textTheme
-                              .headlineMedium
+                          style: Theme.of(context).textTheme.headlineMedium
                               ?.copyWith(fontSize: 22),
                         ),
                         const SizedBox(height: 4),
@@ -158,18 +166,14 @@ class _AuthScreenState extends State<AuthScreen> {
                               ? 'Buat akun baru untuk menyinkronkan jadwal tidur & preferensi iTunes Music.'
                               : 'Sinkronkan jadwal tidur & preferensi iTunes Music di cloud.',
                           textAlign: TextAlign.center,
-                          style: Theme.of(context)
-                              .textTheme
-                              .bodySmall
+                          style: Theme.of(context).textTheme.bodySmall
                               ?.copyWith(fontSize: 12),
                         ),
                         const SizedBox(height: 18),
                         if (_isRegister) ...[
                           Text(
                             'Nama Lengkap',
-                            style: Theme.of(context)
-                                .textTheme
-                                .bodySmall
+                            style: Theme.of(context).textTheme.bodySmall
                                 ?.copyWith(fontWeight: FontWeight.w700),
                           ),
                           const SizedBox(height: 6),
@@ -194,9 +198,7 @@ class _AuthScreenState extends State<AuthScreen> {
                         ],
                         Text(
                           'Email',
-                          style: Theme.of(context)
-                              .textTheme
-                              .bodySmall
+                          style: Theme.of(context).textTheme.bodySmall
                               ?.copyWith(fontWeight: FontWeight.w700),
                         ),
                         const SizedBox(height: 6),
@@ -221,9 +223,7 @@ class _AuthScreenState extends State<AuthScreen> {
                         const SizedBox(height: 12),
                         Text(
                           'Kata Sandi',
-                          style: Theme.of(context)
-                              .textTheme
-                              .bodySmall
+                          style: Theme.of(context).textTheme.bodySmall
                               ?.copyWith(fontWeight: FontWeight.w700),
                         ),
                         const SizedBox(height: 6),
@@ -268,12 +268,12 @@ class _AuthScreenState extends State<AuthScreen> {
                           children: [
                             const Expanded(child: DashedDivider()),
                             Padding(
-                              padding: const EdgeInsets.symmetric(horizontal: 10),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                              ),
                               child: Text(
                                 'ATAU',
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .bodySmall
+                                style: Theme.of(context).textTheme.bodySmall
                                     ?.copyWith(
                                       fontSize: 11,
                                       fontWeight: FontWeight.w800,
@@ -289,7 +289,9 @@ class _AuthScreenState extends State<AuthScreen> {
                           icon: LucideIcons.user,
                           backgroundColor: SleeplyColors.primary,
                           foregroundColor: SleeplyColors.ink,
-                          onPressed: auth.isLoading ? null : _handleGoogleSignIn,
+                          onPressed: auth.isLoading
+                              ? null
+                              : _handleGoogleSignIn,
                         ),
                         const SizedBox(height: 14),
                         const DashedDivider(),
@@ -302,9 +304,7 @@ class _AuthScreenState extends State<AuthScreen> {
                               _isRegister
                                   ? 'Sudah punya akun?'
                                   : 'Belum punya akun?',
-                              style: Theme.of(context)
-                                  .textTheme
-                                  .bodySmall
+                              style: Theme.of(context).textTheme.bodySmall
                                   ?.copyWith(fontSize: 12),
                             ),
                             TextButton(
@@ -334,86 +334,6 @@ class _AuthScreenState extends State<AuthScreen> {
               ),
             ),
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class _GoogleAccountTile extends StatelessWidget {
-  const _GoogleAccountTile({
-    required this.initial,
-    required this.badgeColor,
-    required this.name,
-    required this.email,
-    required this.onTap,
-  });
-
-  final String initial;
-  final Color badgeColor;
-  final String name;
-  final String email;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(16),
-      child: Container(
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          color: SleeplyDecorations.cardSurface(context),
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: SleeplyDecorations.borderColor(context),
-            width: 1.5,
-          ),
-        ),
-        child: Row(
-          children: [
-            Container(
-              width: 40,
-              height: 40,
-              decoration: BoxDecoration(
-                color: badgeColor,
-                shape: BoxShape.circle,
-                border: Border.all(color: SleeplyColors.ink, width: 1.5),
-              ),
-              alignment: Alignment.center,
-              child: Text(
-                initial,
-                style: const TextStyle(
-                  color: SleeplyColors.ink,
-                  fontWeight: FontWeight.w800,
-                  fontSize: 16,
-                ),
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    name,
-                    style: Theme.of(context)
-                        .textTheme
-                        .titleMedium
-                        ?.copyWith(fontSize: 14),
-                  ),
-                  Text(
-                    email,
-                    style: Theme.of(context)
-                        .textTheme
-                        .bodySmall
-                        ?.copyWith(fontSize: 12),
-                  ),
-                ],
-              ),
-            ),
-            const Icon(LucideIcons.chevronRight, size: 18),
-          ],
         ),
       ),
     );
