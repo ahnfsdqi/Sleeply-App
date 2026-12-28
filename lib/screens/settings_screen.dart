@@ -1,11 +1,14 @@
 import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:provider/provider.dart';
+
 import '../providers/auth_provider.dart';
+import '../providers/schedule_provider.dart';
 import '../providers/settings_provider.dart';
-import '../theme/sleeply_decorations.dart';
+import '../services/notification_service.dart';
 import '../theme/sleeply_theme.dart';
 import '../utils/date_formatters.dart';
 import '../widgets/modals/confirm_dialog.dart';
@@ -39,9 +42,7 @@ class SettingsScreen extends StatelessWidget {
       children: [
         Text(
           'Pengaturan & Izin Sistem',
-          style: Theme.of(context)
-              .textTheme
-              .headlineMedium
+          style: Theme.of(context).textTheme.headlineMedium
               ?.copyWith(fontSize: 24),
         ),
         const SizedBox(height: 2),
@@ -79,18 +80,14 @@ class SettingsScreen extends StatelessWidget {
                       user?.name ?? 'Pengguna Sleeply',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context)
-                          .textTheme
-                          .titleMedium
+                      style: Theme.of(context).textTheme.titleMedium
                           ?.copyWith(fontSize: 15.5),
                     ),
                     Text(
                       user?.email ?? '',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context)
-                          .textTheme
-                          .bodySmall
+                      style: Theme.of(context).textTheme.bodySmall
                           ?.copyWith(fontSize: 12),
                     ),
                   ],
@@ -115,8 +112,7 @@ class SettingsScreen extends StatelessWidget {
                 iconBg: SleeplyColors.accentPurple,
                 iconFg: Colors.white,
                 title: 'Target Durasi Tidur',
-                subtitle:
-                    'Atur target durasi tidur harian (4-8 jam) untuk evaluasi otomatis.',
+                subtitle: 'Atur target durasi tidur harian (4-8 jam) untuk evaluasi otomatis.',
                 trailing: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -129,7 +125,9 @@ class SettingsScreen extends StatelessWidget {
                         color: SleeplyColors.purplePillBg,
                         borderRadius: BorderRadius.circular(999),
                         border: Border.all(
-                          color: SleeplyColors.accentPurple.withValues(alpha: 0.4),
+                          color: SleeplyColors.accentPurple.withValues(
+                            alpha: 0.4,
+                          ),
                         ),
                       ),
                       child: Text(
@@ -153,15 +151,17 @@ class SettingsScreen extends StatelessWidget {
                 iconBg: SleeplyColors.primary,
                 iconFg: SleeplyColors.ink,
                 title: 'Device Administrator',
-                subtitle:
-                    'Kunci layar otomatis (DevicePolicyManager). Matikan sebelum uninstall.',
+                subtitle: 'Kunci layar otomatis (DevicePolicyManager). Matikan sebelum uninstall.',
                 value: settings.deviceAdmin,
                 onChanged: (next) async {
                   if (next) {
-                    final approved =
-                        await showDeviceAdminPermissionDialog(context);
+                    final approved = await showDeviceAdminPermissionDialog(
+                      context,
+                    );
+
                     if (approved && context.mounted) {
                       final ok = await settingsProv.enableDeviceAdmin();
+
                       if (context.mounted) {
                         showSleeplyToast(
                           context,
@@ -173,6 +173,7 @@ class SettingsScreen extends StatelessWidget {
                     }
                   } else {
                     await settingsProv.disableDeviceAdmin();
+
                     if (context.mounted) {
                       showSleeplyToast(
                         context,
@@ -198,13 +199,29 @@ class SettingsScreen extends StatelessWidget {
                   ),
                 ),
                 onChanged: (_) async {
+                  final notifService = context.read<NotificationService>();
+                  final scheduleProvider = context.read<ScheduleProvider>();
+
                   await settingsProv.toggleNotifications();
-                  if (context.mounted) {
-                    showSleeplyToast(
-                      context,
-                      'Notifikasi pengingat ${settingsProv.settings.notifications ? 'diaktifkan' : 'dimatikan'}',
-                    );
+
+                  if (settingsProv.settings.notifications) {
+                    await notifService.requestNotificationPermission();
                   }
+
+                  final synced = await notifService.syncSchedulesNotifications(
+                    schedules: scheduleProvider.schedules,
+                    settings: settingsProv.settings,
+                  );
+
+                  if (!context.mounted) return;
+
+                  final message = !settingsProv.settings.notifications
+                      ? 'Notifikasi pengingat dimatikan'
+                      : synced
+                      ? 'Notifikasi pengingat diaktifkan dan dijadwalkan'
+                      : 'Izin notifikasi belum aktif. Periksa Pengaturan Android.';
+
+                  showSleeplyToast(context, message);
                 },
               ),
               const SizedBox(height: 10),
@@ -222,6 +239,7 @@ class SettingsScreen extends StatelessWidget {
                 activeTrackColor: SleeplyColors.accentPurple,
                 onChanged: (_) async {
                   await settingsProv.toggleTheme();
+
                   if (context.mounted) {
                     showSleeplyToast(
                       context,
@@ -256,13 +274,14 @@ class SettingsScreen extends StatelessWidget {
             final confirmed = await showSleeplyConfirmDialog(
               context,
               title: 'Keluar Akun?',
-              description:
-                  'Sesi autentikasi Sleeply akan dihapus dari perangkat dan kamu akan diarahkan kembali ke halaman Login.',
+              description: 'Sesi autentikasi Sleeply akan dihapus dari perangkat dan kamu akan diarahkan kembali ke halaman Login.',
               confirmColor: SleeplyColors.primary,
               confirmForeground: SleeplyColors.ink,
             );
+
             if (confirmed && context.mounted) {
               await auth.signOut();
+
               if (context.mounted) {
                 showSleeplyToast(context, 'Berhasil keluar dari akun Sleeply');
                 onLoggedOut();
@@ -285,20 +304,12 @@ class SettingsScreen extends StatelessWidget {
         ),
       );
     }
+
     if (!kIsWeb && !path.startsWith('http')) {
-      return Image.file(
-        File(path),
-        fit: BoxFit.cover,
-        width: 54,
-        height: 54,
-      );
+      return Image.file(File(path), fit: BoxFit.cover, width: 54, height: 54);
     }
-    return Image.network(
-      path,
-      fit: BoxFit.cover,
-      width: 54,
-      height: 54,
-    );
+
+    return Image.network(path, fit: BoxFit.cover, width: 54, height: 54);
   }
 }
 
@@ -348,16 +359,12 @@ class _SettingsActionTile extends StatelessWidget {
                 children: [
                   Text(
                     title,
-                    style: Theme.of(context)
-                        .textTheme
-                        .titleMedium
+                    style: Theme.of(context).textTheme.titleMedium
                         ?.copyWith(fontSize: 13.5),
                   ),
                   Text(
                     subtitle,
-                    style: Theme.of(context)
-                        .textTheme
-                        .bodySmall
+                    style: Theme.of(context).textTheme.bodySmall
                         ?.copyWith(fontSize: 11),
                   ),
                 ],
@@ -429,9 +436,7 @@ class _SettingsSwitchTile extends StatelessWidget {
                                 title,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .titleMedium
+                                style: Theme.of(context).textTheme.titleMedium
                                     ?.copyWith(fontSize: 13.5),
                               ),
                             ),
@@ -443,9 +448,7 @@ class _SettingsSwitchTile extends StatelessWidget {
                         ),
                         Text(
                           subtitle,
-                          style: Theme.of(context)
-                              .textTheme
-                              .bodySmall
+                          style: Theme.of(context).textTheme.bodySmall
                               ?.copyWith(fontSize: 11),
                         ),
                       ],
@@ -463,76 +466,6 @@ class _SettingsSwitchTile extends StatelessWidget {
             onChanged: onChanged,
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _DemoTile extends StatelessWidget {
-  const _DemoTile({
-    required this.icon,
-    required this.color,
-    required this.title,
-    required this.subtitle,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final Color color;
-  final String title;
-  final String subtitle;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(14),
-      child: Container(
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: SleeplyDecorations.softCreamSurface(context),
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(
-            color: SleeplyDecorations.borderColor(context).withValues(alpha: 0.25),
-            width: 1.5,
-          ),
-        ),
-        child: Row(
-          children: [
-            Container(
-              width: 34,
-              height: 34,
-              decoration: BoxDecoration(
-                color: color.withValues(alpha: 0.16),
-                shape: BoxShape.circle,
-              ),
-              child: Icon(icon, size: 16, color: color),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    style: const TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                  Text(
-                    subtitle,
-                    style: Theme.of(context)
-                        .textTheme
-                        .bodySmall
-                        ?.copyWith(fontSize: 11),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
       ),
     );
   }

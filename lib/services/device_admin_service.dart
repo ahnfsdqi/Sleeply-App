@@ -3,8 +3,9 @@ import 'package:flutter/services.dart';
 class DeviceAdminService {
   DeviceAdminService();
 
-  static const MethodChannel _channel =
-      MethodChannel('id.ac.unida.sleeply/device_admin');
+  static const MethodChannel _channel = MethodChannel(
+    'id.ac.unida.sleeply/device_admin',
+  );
 
   Future<bool> isAdminActive({bool fallbackState = true}) async {
     try {
@@ -19,8 +20,9 @@ class DeviceAdminService {
 
   Future<bool> requestAdminPermission() async {
     try {
-      final result =
-          await _channel.invokeMethod<bool>('requestAdminPermission');
+      final result = await _channel.invokeMethod<bool>(
+        'requestAdminPermission',
+      );
       return result ?? true;
     } on MissingPluginException {
       return true;
@@ -31,8 +33,7 @@ class DeviceAdminService {
 
   Future<bool> removeAdminPermission() async {
     try {
-      final result =
-          await _channel.invokeMethod<bool>('removeAdminPermission');
+      final result = await _channel.invokeMethod<bool>('removeAdminPermission');
       return result ?? true;
     } on MissingPluginException {
       return true;

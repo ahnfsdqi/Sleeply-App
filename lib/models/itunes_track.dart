@@ -1,3 +1,7 @@
+/// Model musik Sleeply.
+///
+/// Nama ItunesTrack dipertahankan sementara agar jadwal dan widget lama tetap
+/// kompatibel. Data lagu sekarang berasal dari Jamendo, bukan iTunes.
 class ItunesTrack {
   const ItunesTrack({
     required this.id,
@@ -7,6 +11,12 @@ class ItunesTrack {
     required this.coverColorHex,
     this.artworkUrl100,
     this.previewUrl,
+    this.durationSeconds = 0,
+    this.licenseUrl,
+    this.trackPageUrl,
+    this.licenseName,
+    this.genres = const [],
+    this.speed = '',
   });
 
   final String id;
@@ -15,11 +25,50 @@ class ItunesTrack {
   final String query;
   final int coverColorHex;
   final String? artworkUrl100;
+
+  /// URL streaming Jamendo. Nama previewUrl dipertahankan agar
+  /// SleepAudioService yang sudah ada tidak perlu dirombak.
   final String? previewUrl;
+
+  final int durationSeconds;
+  final String? licenseUrl;
+  final String? trackPageUrl;
+  final String? licenseName;
+  final List<String> genres;
+  final String speed;
+
+  String get durationLabel {
+    if (durationSeconds <= 0) return 'Durasi tidak diketahui';
+    final minutes = durationSeconds ~/ 60;
+    final seconds = (durationSeconds % 60).toString().padLeft(2, '0');
+    return '$minutes:$seconds';
+  }
+
+  String get genreLabel {
+    if (genres.isEmpty) return 'Instrumental';
+    return genres.take(2).map((genre) {
+      switch (genre.toLowerCase()) {
+        case 'hiphop':
+          return 'Hip-hop';
+        case 'chillout':
+          return 'Chillout';
+        case 'downtempo':
+          return 'Downtempo';
+        default:
+          return genre[0].toUpperCase() + genre.substring(1);
+      }
+    }).join(' · ');
+  }
 
   ItunesTrack copyWith({
     String? artworkUrl100,
     String? previewUrl,
+    int? durationSeconds,
+    String? licenseUrl,
+    String? trackPageUrl,
+    String? licenseName,
+    List<String>? genres,
+    String? speed,
   }) {
     return ItunesTrack(
       id: id,
@@ -29,6 +78,12 @@ class ItunesTrack {
       coverColorHex: coverColorHex,
       artworkUrl100: artworkUrl100 ?? this.artworkUrl100,
       previewUrl: previewUrl ?? this.previewUrl,
+      durationSeconds: durationSeconds ?? this.durationSeconds,
+      licenseUrl: licenseUrl ?? this.licenseUrl,
+      trackPageUrl: trackPageUrl ?? this.trackPageUrl,
+      licenseName: licenseName ?? this.licenseName,
+      genres: genres ?? this.genres,
+      speed: speed ?? this.speed,
     );
   }
 
@@ -41,6 +96,12 @@ class ItunesTrack {
       'coverColorHex': coverColorHex,
       'artworkUrl100': artworkUrl100,
       'previewUrl': previewUrl,
+      'durationSeconds': durationSeconds,
+      'licenseUrl': licenseUrl,
+      'trackPageUrl': trackPageUrl,
+      'licenseName': licenseName,
+      'genres': genres,
+      'speed': speed,
     };
   }
 
@@ -53,81 +114,30 @@ class ItunesTrack {
       coverColorHex: (json['coverColorHex'] as num?)?.toInt() ?? 0xFFFF7043,
       artworkUrl100: json['artworkUrl100'] as String?,
       previewUrl: json['previewUrl'] as String?,
+      durationSeconds: (json['durationSeconds'] as num?)?.toInt() ?? 0,
+      licenseUrl: json['licenseUrl'] as String?,
+      trackPageUrl: json['trackPageUrl'] as String?,
+      licenseName: json['licenseName'] as String?,
+      genres: (json['genres'] as List<dynamic>?)
+              ?.map((value) => value.toString())
+              .toList() ??
+          const [],
+      speed: (json['speed'] as String?) ?? '',
     );
   }
 
-  static List<ItunesTrack> defaultCatalog() {
-    return const [
-      ItunesTrack(
-        id: 'itn-1',
-        title: 'Aku Milikmu',
-        artist: 'Dewa 19',
-        query: 'Aku Milikmu Dewa 19',
-        coverColorHex: 0xFFFF7043,
-      ),
-      ItunesTrack(
-        id: 'itn-2',
-        title: '33x',
-        artist: 'Perunggu',
-        query: '33x Perunggu',
-        coverColorHex: 0xFF3CB4E7,
-      ),
-      ItunesTrack(
-        id: 'itn-3',
-        title: 'Monolog',
-        artist: 'Pamungkas',
-        query: 'Monolog Pamungkas',
-        coverColorHex: 0xFF7C6AE6,
-      ),
-      ItunesTrack(
-        id: 'itn-4',
-        title: 'Tarot',
-        artist: '.Feast',
-        query: 'Tarot Feast',
-        coverColorHex: 0xFF18181B,
-      ),
-      ItunesTrack(
-        id: 'itn-5',
-        title: 'Gala Bunga Matahari',
-        artist: 'Sal Priadi',
-        query: 'Gala Bunga Matahari Sal Priadi',
-        coverColorHex: 0xFFFFC815,
-      ),
-      ItunesTrack(
-        id: 'itn-6',
-        title: 'Evaluasi',
-        artist: 'Hindia',
-        query: 'Evaluasi Hindia',
-        coverColorHex: 0xFF22C55E,
-      ),
-      ItunesTrack(
-        id: 'itn-7',
-        title: 'Everything u are',
-        artist: 'Hindia',
-        query: 'Everything u are Hindia',
-        coverColorHex: 0xFF3CB4E7,
-      ),
-      ItunesTrack(
-        id: 'itn-8',
-        title: 'Jakarta Hari ini',
-        artist: 'For Revenge',
-        query: 'Jakarta Hari ini For Revenge',
-        coverColorHex: 0xFFEC4899,
-      ),
-      ItunesTrack(
-        id: 'itn-9',
-        title: 'Tampar',
-        artist: 'Juicy Luicy',
-        query: 'Tampar Juicy Luicy',
-        coverColorHex: 0xFFFF7043,
-      ),
-      ItunesTrack(
-        id: 'itn-10',
-        title: 'Nina',
-        artist: '.Feast',
-        query: 'Nina Feast',
-        coverColorHex: 0xFF7C6AE6,
-      ),
-    ];
+  /// Dipakai untuk jadwal lama yang masih menyimpan ID iTunes.
+  /// Audio service akan mencari rekomendasi Jamendo saat lagu diputar.
+  factory ItunesTrack.placeholder({required String id}) {
+    return ItunesTrack(
+      id: id,
+      title: 'Lo-fi Sleep Beats',
+      artist: 'Pilih musik instrumental',
+      query: 'lofi sleep instrumental beats',
+      coverColorHex: 0xFF3CB4E7,
+    );
   }
+
+  /// Tidak lagi mengembalikan katalog lagu iTunes lama.
+  static List<ItunesTrack> defaultCatalog() => const [];
 }

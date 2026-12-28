@@ -1,9 +1,10 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:typed_data';
+
 import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:path_provider/path_provider.dart';
+
 import '../models/itunes_track.dart';
 import '../models/wake_alarm_tone.dart';
 import '../utils/wav_synthesizer.dart';
@@ -13,27 +14,50 @@ class SleepAudioService extends ChangeNotifier {
   SleepAudioService(this._itunesService);
 
   final ItunesService _itunesService;
+
   final AudioPlayer _player = AudioPlayer();
 
   String? _playingId;
   String? _playingContext;
   String? _loadingContext;
+
   bool _isOfflineFallback = false;
+  bool _disposed = false;
 
   Timer? _fadeTimer;
   Timer? _previewStopTimer;
   Timer? _alarmRepeatTimer;
   Timer? _alarmSafetyTimer;
 
+  int _operationId = 0;
+
+  // ============================================================
+  // GETTERS
+  // ============================================================
+
   String? get playingId => _playingId;
+
   String? get playingContext => _playingContext;
+
   String? get loadingContext => _loadingContext;
+
   bool get isOfflineFallback => _isOfflineFallback;
 
-  bool isPlaying(String id, String context) =>
-      _playingId == id && _playingContext == context;
+  bool isPlaying(String id, String context) {
+    return _playingId == id && _playingContext == context;
+  }
 
-  bool isLoading(String context) => _loadingContext == context;
+  bool isLoading(String context) {
+    return _loadingContext == context;
+  }
+
+  bool _isCurrentOperation(int operationId) {
+    return !_disposed && operationId == _operationId;
+  }
+
+  // ============================================================
+  // PLAY SLEEP MUSIC - OPENVERSE
+  // ============================================================
 
   Future<void> playItunesTrack(
     ItunesTrack track, {
@@ -42,79 +66,160 @@ class SleepAudioService extends ChangeNotifier {
     bool fadeIn = false,
   }) async {
     await stopAll();
+
+    final operationId = ++_operationId;
+
     _loadingContext = context;
     _playingId = track.id;
+    _playingContext = null;
+    _isOfflineFallback = false;
+
     notifyListeners();
 
     try {
+      // Mengambil URL audio penuh melalui Openverse.
       final enriched = await _itunesService.enrichTrack(track);
-      if (_loadingContext != context) return;
 
-      final url = enriched.previewUrl;
-      if (url == null || url.isEmpty) {
-        await _startOfflineRelaxationFallback(track.id, context, loop: loop);
+      if (!_isCurrentOperation(operationId)) return;
+
+      // Memastikan URL selalu bertipe String.
+      final String audioUrl = (enriched.previewUrl ?? '').trim();
+
+      // Memeriksa ketersediaan URL.
+      if (audioUrl.isEmpty) {
+        await _startOfflineRelaxationFallback(
+          track.id,
+          context,
+          loop: loop,
+          operationId: operationId,
+          fadeIn: fadeIn,
+        );
         return;
       }
 
-      await _player.setUrl(url).timeout(ItunesService.apiTimeout);
-      if (_loadingContext != context) return;
+      // Memvalidasi URL audio.
+      final parsedUrl = Uri.tryParse(audioUrl);
 
+      if (parsedUrl == null ||
+          parsedUrl.scheme != 'https' ||
+          parsedUrl.host.isEmpty) {
+        await _startOfflineRelaxationFallback(
+          track.id,
+          context,
+          loop: loop,
+          operationId: operationId,
+          fadeIn: fadeIn,
+        );
+        return;
+      }
+
+      // Memuat audio penuh dari Openverse.
+      await _player.setUrl(audioUrl).timeout(ItunesService.apiTimeout);
+
+      if (!_isCurrentOperation(operationId)) return;
+
+      // Mengatur pengulangan audio.
       await _player.setLoopMode(loop ? LoopMode.one : LoopMode.off);
-      await _player.setVolume(fadeIn ? 0.05 : 1.0);
 
+      if (!_isCurrentOperation(operationId)) return;
+
+      // Mengatur volume awal.
+      await _player.setVolume(fadeIn ? 0.05 : 0.85);
+
+      if (!_isCurrentOperation(operationId)) return;
+
+      // Memperbarui status pemutaran.
       _loadingContext = null;
       _playingId = enriched.id;
       _playingContext = context;
       _isOfflineFallback = false;
+
       notifyListeners();
 
+      // Mulai memutar audio.
       unawaited(_player.play());
+
       if (fadeIn) {
-        _runFadeIn();
+        _runFadeIn(operationId);
       }
-      if (!loop) {
-        _previewStopTimer = Timer(const Duration(seconds: 28), () {
-          if (_playingContext == context) {
-            stopAll();
-          }
-        });
-      }
-    } catch (_) {
-      if (_loadingContext == context) {
-        await _startOfflineRelaxationFallback(track.id, context, loop: loop);
-      }
+
+      // Tidak ada timer pembatas 28 detik.
+      // Audio diputar sampai selesai atau diulang sesuai loop.
+    } catch (e) {
+      if (!_isCurrentOperation(operationId)) return;
+
+      // Jika API gagal, gunakan suara relaksasi lokal.
+      await _startOfflineRelaxationFallback(
+        track.id,
+        context,
+        loop: loop,
+        operationId: operationId,
+        fadeIn: fadeIn,
+      );
     }
   }
 
-  /// BB-09: Fallback audio relaksasi lokal jika offline, timeout > 3 detik, atau error stream.
+  // ============================================================
+  // OFFLINE RELAXATION FALLBACK
+  // ============================================================
+
+  /// Menggunakan audio relaksasi lokal ketika:
+  /// - Tidak ada koneksi internet.
+  /// - Openverse gagal diakses.
+  /// - URL audio tidak tersedia.
+  /// - Audio gagal dimuat.
   Future<void> _startOfflineRelaxationFallback(
     String trackId,
     String context, {
     required bool loop,
+    required int operationId,
+    bool fadeIn = false,
   }) async {
     try {
+      if (!_isCurrentOperation(operationId)) return;
+
       final wavBytes = WavSynthesizer.buildOfflineRelaxationWav();
+
       await _loadWavBytes(wavBytes, fileName: 'sleeply_offline_relax.wav');
+
+      if (!_isCurrentOperation(operationId)) return;
+
       await _player.setLoopMode(loop ? LoopMode.one : LoopMode.off);
-      await _player.setVolume(0.85);
+
+      await _player.setVolume(fadeIn ? 0.05 : 0.85);
+
+      if (!_isCurrentOperation(operationId)) return;
 
       _loadingContext = null;
       _playingId = trackId;
       _playingContext = context;
       _isOfflineFallback = true;
+
       notifyListeners();
 
       unawaited(_player.play());
-    } catch (_) {
+
+      if (fadeIn) {
+        _runFadeIn(operationId);
+      }
+    } catch (e) {
+      if (!_isCurrentOperation(operationId)) return;
+
       _loadingContext = null;
       _playingId = null;
       _playingContext = null;
       _isOfflineFallback = true;
+
       notifyListeners();
     }
   }
 
-  /// Memutar nada alarm bangun dengan batas pengulangan BB-06 (3x, 5x, atau safety cap 60 mnt).
+  // ============================================================
+  // WAKE ALARM
+  // ============================================================
+
+  /// Memutar nada alarm bangun.
+  /// Mendukung pengulangan 3x, 5x, atau safety cap 60 menit.
   Future<void> playWakeAlarm(
     WakeAlarmTone tone, {
     required String context,
@@ -123,30 +228,42 @@ class SleepAudioService extends ChangeNotifier {
     VoidCallback? onAutoStopUnattended,
   }) async {
     await stopAll();
+
+    final operationId = ++_operationId;
+
     _loadingContext = context;
     _playingId = tone.id;
+
     notifyListeners();
 
     try {
       final wavBytes = WavSynthesizer.buildAlarmToneWav(tone.synthType);
+
       await _loadWavBytes(wavBytes, fileName: 'sleeply_${tone.id}.wav');
-      if (_loadingContext != context) return;
+
+      if (!_isCurrentOperation(operationId)) return;
 
       await _player.setLoopMode(loop ? LoopMode.one : LoopMode.off);
+
       await _player.setVolume(1.0);
+
+      if (!_isCurrentOperation(operationId)) return;
 
       _loadingContext = null;
       _playingId = tone.id;
       _playingContext = context;
       _isOfflineFallback = false;
+
       notifyListeners();
 
       unawaited(_player.play());
 
       if (!loop) {
+        // Preview nada alarm selama 9 detik.
+        // Tidak membatasi durasi musik tidur.
         _previewStopTimer = Timer(const Duration(seconds: 9), () {
-          if (_playingContext == context) {
-            stopAll();
+          if (_isCurrentOperation(operationId)) {
+            unawaited(stopAll());
           }
         });
       } else {
@@ -154,89 +271,138 @@ class SleepAudioService extends ChangeNotifier {
           tone: tone,
           context: context,
           repeatCount: repeatCount,
+          operationId: operationId,
           onAutoStopUnattended: onAutoStopUnattended,
         );
       }
-    } catch (_) {
+    } catch (e) {
+      if (!_isCurrentOperation(operationId)) return;
+
       _loadingContext = null;
       _playingId = null;
       _playingContext = null;
+
       notifyListeners();
     }
   }
+
+  // ============================================================
+  // ALARM REPEAT GUARDS
+  // ============================================================
 
   void _attachAlarmRepeatGuards({
     required WakeAlarmTone tone,
     required String context,
     required String repeatCount,
+    required int operationId,
     VoidCallback? onAutoStopUnattended,
   }) {
-    final maxCycles = repeatCount == '3'
-        ? 3
-        : (repeatCount == '5' ? 5 : null);
+    final maxCycles = repeatCount == '3' ? 3 : (repeatCount == '5' ? 5 : null);
 
     if (maxCycles != null) {
       var ringCycles = 1;
-      _alarmRepeatTimer = Timer.periodic(
-        Duration(milliseconds: tone.cycleMs),
-        (timer) {
-          if (_playingContext != context) {
-            timer.cancel();
-            return;
-          }
-          ringCycles++;
-          if (ringCycles > maxCycles) {
-            timer.cancel();
-            stopAll();
-            onAutoStopUnattended?.call();
-          }
-        },
-      );
+
+      _alarmRepeatTimer = Timer.periodic(Duration(milliseconds: tone.cycleMs), (
+        timer,
+      ) {
+        if (!_isCurrentOperation(operationId) || _playingContext != context) {
+          timer.cancel();
+          return;
+        }
+
+        ringCycles++;
+
+        if (ringCycles > maxCycles) {
+          timer.cancel();
+
+          unawaited(stopAll());
+
+          onAutoStopUnattended?.call();
+        }
+      });
     }
 
-    // Pengaman maksimal 60 menit sesuai aturan BB-06.
+    // Pengaman maksimal 60 menit.
     _alarmSafetyTimer = Timer(const Duration(minutes: 60), () {
-      if (_playingContext == context) {
-        stopAll();
+      if (_isCurrentOperation(operationId) && _playingContext == context) {
+        unawaited(stopAll());
+
         onAutoStopUnattended?.call();
       }
     });
   }
 
-  Future<void> _loadWavBytes(Uint8List bytes, {required String fileName}) async {
+  // ============================================================
+  // LOAD WAV AUDIO
+  // ============================================================
+
+  Future<void> _loadWavBytes(
+    Uint8List bytes, {
+    required String fileName,
+  }) async {
     if (kIsWeb) {
       final uri = Uri.dataFromBytes(bytes, mimeType: 'audio/wav');
+
       await _player.setAudioSource(AudioSource.uri(uri));
+
       return;
     }
+
     final dir = await getTemporaryDirectory();
+
     final file = File('${dir.path}${Platform.pathSeparator}$fileName');
+
     await file.writeAsBytes(bytes, flush: true);
+
     await _player.setFilePath(file.path);
   }
 
-  void _runFadeIn() {
+  // ============================================================
+  // FADE IN
+  // ============================================================
+
+  void _runFadeIn(int operationId) {
     _fadeTimer?.cancel();
-    var vol = 0.05;
+
+    var volume = 0.05;
+
     _fadeTimer = Timer.periodic(const Duration(milliseconds: 100), (timer) {
-      vol = (vol + 0.05).clamp(0.05, 1.0);
-      _player.setVolume(vol);
-      if (vol >= 1.0) {
+      if (!_isCurrentOperation(operationId)) {
         timer.cancel();
+        return;
+      }
+
+      volume = (volume + 0.05).clamp(0.05, 0.85);
+
+      unawaited(_player.setVolume(volume));
+
+      if (volume >= 0.85) {
+        timer.cancel();
+        _fadeTimer = null;
       }
     });
   }
 
+  // ============================================================
+  // STOP ALL AUDIO
+  // ============================================================
+
   Future<void> stopAll() async {
+    // Membatalkan proses pemutaran yang masih berlangsung.
+    _operationId++;
+
+    // Menghentikan semua timer.
     _fadeTimer?.cancel();
     _previewStopTimer?.cancel();
     _alarmRepeatTimer?.cancel();
     _alarmSafetyTimer?.cancel();
+
     _fadeTimer = null;
     _previewStopTimer = null;
     _alarmRepeatTimer = null;
     _alarmSafetyTimer = null;
 
+    // Reset status pemutaran.
     _playingId = null;
     _playingContext = null;
     _loadingContext = null;
@@ -244,17 +410,37 @@ class SleepAudioService extends ChangeNotifier {
 
     try {
       await _player.stop();
-    } catch (_) {}
-    notifyListeners();
+    } catch (_) {
+      // Mengabaikan error ketika player sudah berhenti.
+    }
+
+    if (!_disposed) {
+      notifyListeners();
+    }
   }
+
+  // ============================================================
+  // DISPOSE
+  // ============================================================
 
   @override
   void dispose() {
+    _disposed = true;
+
+    _operationId++;
+
     _fadeTimer?.cancel();
     _previewStopTimer?.cancel();
     _alarmRepeatTimer?.cancel();
     _alarmSafetyTimer?.cancel();
-    _player.dispose();
+
+    _fadeTimer = null;
+    _previewStopTimer = null;
+    _alarmRepeatTimer = null;
+    _alarmSafetyTimer = null;
+
+    unawaited(_player.dispose());
+
     super.dispose();
   }
 }

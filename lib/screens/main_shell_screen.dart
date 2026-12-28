@@ -1,10 +1,13 @@
 import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:provider/provider.dart';
+
 import '../providers/auth_provider.dart';
 import '../providers/settings_provider.dart';
+import '../services/notification_service.dart';
 import '../theme/sleeply_decorations.dart';
 import '../theme/sleeply_theme.dart';
 import '../widgets/floating_pill_nav.dart';
@@ -91,9 +94,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
                                   'Halo, ${user?.firstName ?? 'Mahasiswa'}',
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: Theme.of(context)
-                                      .textTheme
-                                      .bodySmall
+                                  style: Theme.of(context).textTheme.bodySmall
                                       ?.copyWith(
                                         fontSize: 12,
                                         fontWeight: FontWeight.w700,
@@ -103,9 +104,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
                                   'Welcome Back',
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: Theme.of(context)
-                                      .textTheme
-                                      .titleMedium
+                                  style: Theme.of(context).textTheme.titleMedium
                                       ?.copyWith(
                                         fontSize: 16.5,
                                         fontWeight: FontWeight.w800,
@@ -118,7 +117,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
                             clipBehavior: Clip.none,
                             children: [
                               InkWell(
-                                onTap: () {
+                                onTap: () async {
                                   if (!settings.notifications) {
                                     showSleeplyToast(
                                       context,
@@ -126,9 +125,19 @@ class _MainShellScreenState extends State<MainShellScreen> {
                                     );
                                     return;
                                   }
-                                  showSleeplyReminderBanner(
+
+                                  final sent = await context
+                                      .read<NotificationService>()
+                                      .showBedtimeReminderNow(
+                                        settings.reminderMinutes,
+                                      );
+                                  if (!context.mounted) return;
+
+                                  showSleeplyToast(
                                     context,
-                                    settings.reminderMinutes,
+                                    sent
+                                        ? 'Notifikasi sistem Sleeply berhasil dikirim'
+                                        : 'Izin notifikasi belum aktif. Periksa Pengaturan Android.',
                                   );
                                 },
                                 customBorder: const CircleBorder(),
@@ -150,8 +159,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
                                   child: Icon(
                                     LucideIcons.bell,
                                     size: 18,
-                                    color:
-                                        SleeplyDecorations.inkColor(context),
+                                    color: SleeplyDecorations.inkColor(context),
                                   ),
                                 ),
                               ),
@@ -224,14 +232,14 @@ class _MainShellScreenState extends State<MainShellScreen> {
       return Image.file(
         File(avatarPath),
         fit: BoxFit.cover,
-        errorBuilder: (_, __, ___) =>
+        errorBuilder: (_, _, _) =>
             const Center(child: SleeplyMascot(size: 32, eyesOnly: true)),
       );
     }
     return Image.network(
       avatarPath,
       fit: BoxFit.cover,
-      errorBuilder: (_, __, ___) =>
+      errorBuilder: (_, _, _) =>
           const Center(child: SleeplyMascot(size: 32, eyesOnly: true)),
     );
   }

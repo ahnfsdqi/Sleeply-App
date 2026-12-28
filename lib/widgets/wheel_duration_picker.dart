@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+
 import '../theme/sleeply_decorations.dart';
 import '../theme/sleeply_theme.dart';
 
@@ -81,8 +82,7 @@ class _WheelDurationPickerState extends State<WheelDurationPicker> {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final boxBg = isDark ? const Color(0xFF14161F) : const Color(0xFFF3F4F6);
-    final bandBg =
-        isDark ? SleeplyColors.nightCardAlt : SleeplyColors.surface;
+    final bandBg = isDark ? SleeplyColors.nightCardAlt : SleeplyColors.surface;
     final ink = SleeplyDecorations.inkColor(context);
 
     return Container(
@@ -91,18 +91,15 @@ class _WheelDurationPickerState extends State<WheelDurationPicker> {
         color: boxBg,
         borderRadius: BorderRadius.circular(24),
         border: Border.all(
-          color: SleeplyDecorations.borderColor(context).withValues(alpha: 0.25),
+          color: SleeplyDecorations.borderColor(context)
+              .withValues(alpha: 0.25),
           width: 1.5,
         ),
       ),
       child: Stack(
         alignment: Alignment.center,
         children: [
-          Container(
-            height: 64,
-            width: double.infinity,
-            color: bandBg,
-          ),
+          Container(height: 64, width: double.infinity, color: bandBg),
           const Positioned(
             left: 0,
             top: 0,
@@ -146,12 +143,13 @@ class _WheelDurationPickerState extends State<WheelDurationPicker> {
                             val.toString().padLeft(2, '0'),
                             style: TextStyle(
                               fontSize: active ? 36 : 30,
-                              fontWeight:
-                                  active ? FontWeight.w700 : FontWeight.w500,
-                              color: active
-                                  ? ink
-                                  : ink.withValues(alpha: 0.22),
-                              fontFeatures: const [FontFeature.tabularFigures()],
+                              fontWeight: active
+                                  ? FontWeight.w700
+                                  : FontWeight.w500,
+                              color: active ? ink : ink.withValues(alpha: 0.22),
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
                             ),
                           ),
                         );
@@ -175,12 +173,13 @@ class _WheelDurationPickerState extends State<WheelDurationPicker> {
                             idx.toString().padLeft(2, '0'),
                             style: TextStyle(
                               fontSize: active ? 36 : 30,
-                              fontWeight:
-                                  active ? FontWeight.w700 : FontWeight.w500,
-                              color: active
-                                  ? ink
-                                  : ink.withValues(alpha: 0.22),
-                              fontFeatures: const [FontFeature.tabularFigures()],
+                              fontWeight: active
+                                  ? FontWeight.w700
+                                  : FontWeight.w500,
+                              color: active ? ink : ink.withValues(alpha: 0.22),
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
                             ),
                           ),
                         );
@@ -233,8 +232,7 @@ class _WheelMinutesPickerState extends State<WheelMinutesPicker> {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final boxBg = isDark ? const Color(0xFF14161F) : const Color(0xFFF3F4F6);
-    final bandBg =
-        isDark ? SleeplyColors.nightCardAlt : SleeplyColors.surface;
+    final bandBg = isDark ? SleeplyColors.nightCardAlt : SleeplyColors.surface;
     final ink = SleeplyDecorations.inkColor(context);
 
     return Container(
@@ -243,7 +241,8 @@ class _WheelMinutesPickerState extends State<WheelMinutesPicker> {
         color: boxBg,
         borderRadius: BorderRadius.circular(24),
         border: Border.all(
-          color: SleeplyDecorations.borderColor(context).withValues(alpha: 0.25),
+          color: SleeplyDecorations.borderColor(context)
+              .withValues(alpha: 0.25),
           width: 1.5,
         ),
       ),
@@ -275,12 +274,13 @@ class _WheelMinutesPickerState extends State<WheelMinutesPicker> {
                             '$val',
                             style: TextStyle(
                               fontSize: active ? 36 : 30,
-                              fontWeight:
-                                  active ? FontWeight.w700 : FontWeight.w500,
-                              color: active
-                                  ? ink
-                                  : ink.withValues(alpha: 0.22),
-                              fontFeatures: const [FontFeature.tabularFigures()],
+                              fontWeight: active
+                                  ? FontWeight.w700
+                                  : FontWeight.w500,
+                              color: active ? ink : ink.withValues(alpha: 0.22),
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
                             ),
                           ),
                         );
@@ -292,10 +292,8 @@ class _WheelMinutesPickerState extends State<WheelMinutesPicker> {
                   child: Center(
                     child: Text(
                       'Menit',
-                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                            fontSize: 20,
-                            fontWeight: FontWeight.w800,
-                          ),
+                      style: Theme.of(context).textTheme.titleLarge
+                          ?.copyWith(fontSize: 20, fontWeight: FontWeight.w800),
                     ),
                   ),
                 ),

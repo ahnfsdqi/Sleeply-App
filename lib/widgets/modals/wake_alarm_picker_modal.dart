@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:provider/provider.dart';
+
 import '../../models/wake_alarm_tone.dart';
 import '../../services/audio_service.dart';
 import '../../theme/sleeply_decorations.dart';
@@ -67,10 +68,10 @@ class _WakeAlarmPickerDialogState extends State<_WakeAlarmPickerDialog> {
   Future<void> _selectAndPlay(WakeAlarmTone tone) async {
     setState(() => _selectedId = tone.id);
     await context.read<SleepAudioService>().playWakeAlarm(
-          tone,
-          context: 'preview-wake',
-          loop: false,
-        );
+      tone,
+      context: 'preview-wake',
+      loop: false,
+    );
   }
 
   @override
@@ -113,9 +114,7 @@ class _WakeAlarmPickerDialogState extends State<_WakeAlarmPickerDialog> {
                   Expanded(
                     child: Text(
                       'Pilih Nada Alarm',
-                      style: Theme.of(context)
-                          .textTheme
-                          .titleLarge
+                      style: Theme.of(context).textTheme.titleLarge
                           ?.copyWith(fontSize: 17),
                     ),
                   ),
@@ -129,16 +128,14 @@ class _WakeAlarmPickerDialogState extends State<_WakeAlarmPickerDialog> {
               const SizedBox(height: 8),
               Text(
                 'Ketuk salah satu nada alarm di bawah untuk memilih dan mendengarkan suaranya secara otomatis.',
-                style: Theme.of(context)
-                    .textTheme
-                    .bodySmall
+                style: Theme.of(context).textTheme.bodySmall
                     ?.copyWith(fontSize: 11.5),
               ),
               const SizedBox(height: 10),
               Expanded(
                 child: ListView.separated(
                   itemCount: tones.length,
-                  separatorBuilder: (_, __) => const SizedBox(height: 8),
+                  separatorBuilder: (_, _) => const SizedBox(height: 8),
                   itemBuilder: (ctx, idx) {
                     final tone = tones[idx];
                     final isSelected = tone.id == _selectedId;
@@ -151,14 +148,16 @@ class _WakeAlarmPickerDialogState extends State<_WakeAlarmPickerDialog> {
                         padding: const EdgeInsets.all(10),
                         decoration: BoxDecoration(
                           color: isSelected
-                              ? SleeplyColors.accentYellow.withValues(alpha: 0.3)
+                              ? SleeplyColors.accentYellow.withValues(
+                                  alpha: 0.3,
+                                )
                               : SleeplyDecorations.cardSurface(ctx),
                           borderRadius: BorderRadius.circular(16),
                           border: Border.all(
                             color: isSelected
                                 ? SleeplyDecorations.borderColor(ctx)
                                 : SleeplyDecorations.borderColor(ctx)
-                                    .withValues(alpha: 0.25),
+                                      .withValues(alpha: 0.25),
                             width: 1.5,
                           ),
                         ),
@@ -190,9 +189,7 @@ class _WakeAlarmPickerDialogState extends State<_WakeAlarmPickerDialog> {
                                     tone.title,
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
-                                    style: Theme.of(ctx)
-                                        .textTheme
-                                        .titleMedium
+                                    style: Theme.of(ctx).textTheme.titleMedium
                                         ?.copyWith(
                                           fontSize: 12.5,
                                           fontWeight: FontWeight.w800,
@@ -202,9 +199,7 @@ class _WakeAlarmPickerDialogState extends State<_WakeAlarmPickerDialog> {
                                     tone.subtitle,
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
-                                    style: Theme.of(ctx)
-                                        .textTheme
-                                        .bodySmall
+                                    style: Theme.of(ctx).textTheme.bodySmall
                                         ?.copyWith(fontSize: 11),
                                   ),
                                 ],

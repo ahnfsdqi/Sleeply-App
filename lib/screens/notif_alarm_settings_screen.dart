@@ -125,16 +125,29 @@ class _NotifAlarmSettingsScreenState extends State<NotifAlarmSettingsScreen> {
       snoozeMinutes: _snoozeMinutes,
       repeatCount: _repeatCount,
     );
-    await notifSvc.syncScheduleNotifications(
-      activeSchedule: schedProv.activeSchedule,
+    var notificationAllowed = true;
+    var exactAllowed = true;
+    if (settingsProv.settings.notifications) {
+      notificationAllowed = await notifSvc.requestNotificationPermission();
+      if (notificationAllowed) {
+        // Izin alarm presisi diminta dari aksi Simpan pengguna, bukan diam-diam
+        // saat aplikasi baru dibuka.
+        exactAllowed = await notifSvc.requestExactAlarmPermissionIfNeeded();
+      }
+    }
+
+    final synced = await notifSvc.syncSchedulesNotifications(
+      schedules: schedProv.schedules,
       settings: settingsProv.settings,
     );
 
     if (!mounted) return;
-    showSleeplyToast(
-      context,
-      'Notifikasi ($_reminderMinutes mnt) & alarm disimpan',
-    );
+    final message = !notificationAllowed || !synced
+        ? 'Pengaturan tersimpan, tetapi izin notifikasi Android belum aktif.'
+        : !exactAllowed
+            ? 'Pengingat disimpan. Android dapat mengirim sedikit terlambat karena alarm presisi belum diizinkan.'
+            : 'Notifikasi ($_reminderMinutes mnt) & alarm berhasil dijadwalkan';
+    showSleeplyToast(context, message);
     Navigator.of(context).pop();
   }
 
