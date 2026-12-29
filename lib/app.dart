@@ -144,7 +144,6 @@ class _SleeplyAppState extends State<SleeplyApp> {
         );
       case _RootView.main:
         return MainShellScreen(
-          onOpenSleepLock: () => _openSleepLock(isAuto: false),
           onReplayOnboarding: () =>
               setState(() => _currentView = _RootView.onboarding),
           onLoggedOut: () => setState(() => _currentView = _RootView.auth),

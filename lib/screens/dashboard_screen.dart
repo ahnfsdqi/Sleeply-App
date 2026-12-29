@@ -17,11 +17,9 @@ class DashboardScreen extends StatelessWidget {
   const DashboardScreen({
     super.key,
     required this.onNavigateTab,
-    required this.onOpenSleepLock,
   });
 
   final ValueChanged<int> onNavigateTab;
-  final VoidCallback onOpenSleepLock;
 
   @override
   Widget build(BuildContext context) {
@@ -188,30 +186,17 @@ class DashboardScreen extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(height: 16),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: SleeplyPillButton(
-                              label: 'Kelola Jadwal',
-                              backgroundColor:
-                                  SleeplyDecorations.cardSurface(context),
-                              foregroundColor:
-                                  SleeplyDecorations.inkColor(context),
-                              minHeight: 44,
-                              onPressed: () => onNavigateTab(1),
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: SleeplyPillButton(
-                              label: 'Sleep Lock',
-                              icon: LucideIcons.moon,
-                              withHardShadow: true,
-                              minHeight: 44,
-                              onPressed: onOpenSleepLock,
-                            ),
-                          ),
-                        ],
+                      SizedBox(
+                        width: double.infinity,
+                        child: SleeplyPillButton(
+                          label: 'Kelola Jadwal',
+                          backgroundColor:
+                              SleeplyDecorations.cardSurface(context),
+                          foregroundColor:
+                              SleeplyDecorations.inkColor(context),
+                          minHeight: 44,
+                          onPressed: () => onNavigateTab(1),
+                        ),
                       ),
                     ],
                   ),
@@ -433,7 +418,9 @@ class DashboardScreen extends StatelessWidget {
                                   ),
                                   const SizedBox(height: 2),
                                   Text(
-                                    '${summary7.averageHours.toStringAsFixed(1)} Jam',
+                                    DateFormatters.formatHoursAsHM(
+                                      summary7.averageHours,
+                                    ),
                                     style: Theme.of(context)
                                         .textTheme
                                         .headlineMedium
@@ -471,7 +458,9 @@ class DashboardScreen extends StatelessWidget {
                                   ),
                                   const SizedBox(height: 2),
                                   Text(
-                                    '${summary7.totalHours.toStringAsFixed(1)} Jam',
+                                    DateFormatters.formatHoursAsHM(
+                                      summary7.totalHours,
+                                    ),
                                     style: Theme.of(context)
                                         .textTheme
                                         .headlineMedium

@@ -121,7 +121,7 @@ class ReportScreen extends StatelessWidget {
                       const SizedBox(height: 8),
                       Text(
                         summary.longestRecord != null
-                            ? DateFormatters.formatGoalHours(
+                            ? DateFormatters.formatHoursAsHM(
                                 summary.longestRecord!.durationHours,
                               )
                             : '0j 0m',
@@ -196,7 +196,7 @@ class ReportScreen extends StatelessWidget {
                       const SizedBox(height: 8),
                       Text(
                         summary.shortestRecord != null
-                            ? DateFormatters.formatGoalHours(
+                            ? DateFormatters.formatHoursAsHM(
                                 summary.shortestRecord!.durationHours,
                               )
                             : '0j 0m',
@@ -236,7 +236,7 @@ class ReportScreen extends StatelessWidget {
                     label: 'Rata-Rata',
                     value: summary.totalDays == 0
                         ? '0j 0m'
-                        : '${summary.averageHours.toStringAsFixed(1)} Jam',
+                        : DateFormatters.formatHoursAsHM(summary.averageHours),
                     valueColor: SleeplyColors.accentBlue,
                   ),
                 ),
@@ -245,7 +245,7 @@ class ReportScreen extends StatelessWidget {
                     label: totalLabel,
                     value: summary.totalDays == 0
                         ? '0j 0m'
-                        : '${summary.totalHours.toStringAsFixed(1)} Jam',
+                        : DateFormatters.formatHoursAsHM(summary.totalHours),
                     valueColor: SleeplyColors.deepPurple,
                   ),
                 ),

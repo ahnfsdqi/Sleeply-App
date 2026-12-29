@@ -23,12 +23,10 @@ import 'settings_screen.dart';
 class MainShellScreen extends StatefulWidget {
   const MainShellScreen({
     super.key,
-    required this.onOpenSleepLock,
     required this.onReplayOnboarding,
     required this.onLoggedOut,
   });
 
-  final VoidCallback onOpenSleepLock;
   final VoidCallback onReplayOnboarding;
   final VoidCallback onLoggedOut;
 
@@ -193,7 +191,6 @@ class _MainShellScreenState extends State<MainShellScreen> {
                       children: [
                         DashboardScreen(
                           onNavigateTab: _switchTab,
-                          onOpenSleepLock: widget.onOpenSleepLock,
                         ),
                         const ScheduleListScreen(),
                         const HistoryScreen(),

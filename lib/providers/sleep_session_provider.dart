@@ -65,6 +65,10 @@ class SleepSessionProvider extends ChangeNotifier {
       if (active == null) return;
 
       final now = DateTime.now();
+      final dayLabel =
+          SleepSchedule.allDays[(now.weekday - 1).clamp(0, 6)];
+      if (!active.days.contains(dayLabel)) return;
+
       final currentHM = DateFormatters.formatHHMM(now);
       final minuteKey = '${now.year}-${now.month}-${now.day}-$currentHM';
       if (currentHM == active.bedtime &&
@@ -93,6 +97,12 @@ class SleepSessionProvider extends ChangeNotifier {
       if (!granted) return false;
     }
 
+    // Izin tampil di atas aplikasi lain membantu Android membawa kembali
+    // layar Sleep Well ke foreground setelah HP dibuka kuncinya.
+    if (!await _deviceAdminService.isOverlayPermissionGranted()) {
+      await _deviceAdminService.requestOverlayPermission();
+    }
+
     _snooze60Timer?.cancel();
     _snooze60ResumeAt = null;
 
@@ -115,7 +125,8 @@ class SleepSessionProvider extends ChangeNotifier {
     _isSleepLockOpen = true;
     notifyListeners();
 
-    // Memicu penguncian layar fisik Android (DevicePolicyManager.lockNow()).
+    // Aktifkan penjaga layar kunci native, lalu kunci layar fisik Android.
+    await _deviceAdminService.setSleepLockActive(true);
     await _deviceAdminService.lockNow();
     return true;
   }
@@ -129,6 +140,17 @@ class SleepSessionProvider extends ChangeNotifier {
     );
   }
 
+  DateTime _sessionStartTime(DateTime fallback) {
+    final startMs = _activeSession?.startTimeMs;
+    return startMs == null
+        ? fallback
+        : DateTime.fromMillisecondsSinceEpoch(startMs);
+  }
+
+  int _actualMinutesBetween(DateTime start, DateTime end) {
+    return max(0, end.difference(start).inMinutes);
+  }
+
   void generateNewMathChallenge() {
     final rng = Random();
     _mathA = rng.nextInt(14) + 7;
@@ -140,6 +162,7 @@ class SleepSessionProvider extends ChangeNotifier {
     required VoidCallback onResumeSleepLock,
   }) async {
     await _audioService.stopAll();
+    await _deviceAdminService.setSleepLockActive(false);
     await _cache.saveActiveSession(null);
     _activeSession = null;
     _isSleepLockOpen = false;
@@ -153,29 +176,30 @@ class SleepSessionProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// BB-05 Kondisi A (< 60 menit): Batalkan sesi (0j 0m, status Dibatalkan).
-  Future<SleepRecord> cancelSessionZeroDuration({
+  /// Membatalkan sesi lebih awal dengan durasi aktual sejak Sleep Lock dimulai.
+  Future<SleepRecord> cancelSessionWithActualDuration({
     required String uid,
     required HistoryProvider historyProvider,
     required ReportProvider reportProvider,
   }) async {
     await _audioService.stopAll();
+    await _deviceAdminService.setSleepLockActive(false);
     await _cache.saveActiveSession(null);
 
     final now = DateTime.now();
-    final effective = SleepValidators.getEffectiveSleepDate(now);
-    final nowHM = DateFormatters.formatHHMM(now);
-    final bedHM = _activeSession?.bedtime ?? nowHM;
+    final startTime = _sessionStartTime(now);
+    final totalMins = _actualMinutesBetween(startTime, now);
+    final effective = SleepValidators.getEffectiveSleepDate(startTime);
 
     final record = SleepRecord(
       id: 'hist-${now.millisecondsSinceEpoch}',
       timestamp: effective.millisecondsSinceEpoch,
       dateLabel: DateFormatters.formatRecordDateLabel(effective),
       shortDay: DateFormatters.shortWeekday(effective),
-      bedtime: bedHM,
-      waketime: nowHM,
-      durationHours: 0.0,
-      durationLabel: '0j 0m',
+      bedtime: DateFormatters.formatHHMM(startTime),
+      waketime: DateFormatters.formatHHMM(now),
+      durationHours: double.parse((totalMins / 60.0).toStringAsFixed(4)),
+      durationLabel: DateFormatters.formatMinsToHM(totalMins),
       cancelled: true,
     );
 
@@ -188,7 +212,7 @@ class SleepSessionProvider extends ChangeNotifier {
     return record;
   }
 
-  /// BB-11 Kondisi B (>= 60 menit): Simpan durasi nyata atau koreksi jam mulai.
+  /// Mengakhiri sesi lebih awal dengan durasi aktual atau koreksi jam mulai.
   Future<SleepRecord> saveEarlyWakeSession({
     required String uid,
     required HistoryProvider historyProvider,
@@ -196,15 +220,17 @@ class SleepSessionProvider extends ChangeNotifier {
     String? correctedStartHHMM,
   }) async {
     await _audioService.stopAll();
+    await _deviceAdminService.setSleepLockActive(false);
     await _cache.saveActiveSession(null);
 
     final now = DateTime.now();
-    final effective = SleepValidators.getEffectiveSleepDate(now);
+    final startTime = _sessionStartTime(now);
     final nowHM = DateFormatters.formatHHMM(now);
-    final startHM = correctedStartHHMM ?? _activeSession?.bedtime ?? '22:30';
+    final startHM = correctedStartHHMM ?? DateFormatters.formatHHMM(startTime);
     final totalMins = correctedStartHHMM != null
         ? SleepValidators.calculateMinutesBetweenTimes(correctedStartHHMM, nowHM)
-        : max(60, elapsedMinutes);
+        : _actualMinutesBetween(startTime, now);
+    final effective = SleepValidators.getEffectiveSleepDate(startTime);
 
     final record = SleepRecord(
       id: 'hist-${now.millisecondsSinceEpoch}',
@@ -232,6 +258,7 @@ class SleepSessionProvider extends ChangeNotifier {
     required SleepSchedule? activeSchedule,
     required VoidCallback onAutoStoppedUnattended,
   }) async {
+    await _deviceAdminService.setSleepLockActive(false);
     await _cache.saveActiveSession(null);
     _isSleepLockOpen = false;
     _isWakeAlarmOpen = true;
@@ -285,27 +312,23 @@ class SleepSessionProvider extends ChangeNotifier {
   }) async {
     _wakeSnoozeTimer?.cancel();
     await _audioService.stopAll();
+    await _deviceAdminService.setSleepLockActive(false);
     await _cache.saveActiveSession(null);
 
     final now = DateTime.now();
-    final refStart = _activeSession != null
-        ? DateTime.fromMillisecondsSinceEpoch(_activeSession!.startTimeMs)
-        : now.subtract(const Duration(hours: 7));
-    final effective = SleepValidators.getEffectiveSleepDate(refStart);
-
-    final bedtime = _activeSession?.bedtime ?? activeSchedule?.bedtime ?? '22:30';
-    final waketime = activeSchedule?.waketime ?? DateFormatters.formatHHMM(now);
-    final totalMins = SleepValidators.calculateMinutesBetweenTimes(bedtime, waketime);
+    final startTime = _sessionStartTime(now);
+    final totalMins = _actualMinutesBetween(startTime, now);
+    final effective = SleepValidators.getEffectiveSleepDate(startTime);
 
     final record = SleepRecord(
       id: 'hist-${now.millisecondsSinceEpoch}',
       timestamp: effective.millisecondsSinceEpoch,
       dateLabel: DateFormatters.formatRecordDateLabel(effective),
       shortDay: DateFormatters.shortWeekday(effective),
-      bedtime: bedtime,
-      waketime: waketime,
+      bedtime: DateFormatters.formatHHMM(startTime),
+      waketime: DateFormatters.formatHHMM(now),
       durationHours: double.parse((totalMins / 60.0).toStringAsFixed(4)),
-      durationLabel: DateFormatters.formatDurationLabel(totalMins),
+      durationLabel: DateFormatters.formatMinsToHM(totalMins),
       cancelled: false,
     );
 

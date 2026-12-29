@@ -31,6 +31,9 @@ Future<void> main() async {
   final itunesService = ItunesService(localCache);
   final audioService = SleepAudioService(itunesService);
   final deviceAdminService = DeviceAdminService();
+  await deviceAdminService.setSleepLockActive(
+    localCache.getActiveSession()?.active ?? false,
+  );
 
   runApp(
     MultiProvider(

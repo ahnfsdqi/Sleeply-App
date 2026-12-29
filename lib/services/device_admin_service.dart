@@ -53,4 +53,43 @@ class DeviceAdminService {
       return false;
     }
   }
+
+  /// Menyalakan/mematikan penjaga layar Sleep Lock di Android (foreground service).
+  Future<void> setSleepLockActive(bool active) async {
+    try {
+      await _channel.invokeMethod<void>('setSleepLockActive', {
+        'active': active,
+      });
+    } on MissingPluginException {
+      // Platform non-Android (web/desktop/iOS) tidak memerlukan penjaga native.
+    } on PlatformException {
+      // Jangan ganggu sesi tidur bila izin/OS menolak penjaga native.
+    }
+  }
+
+  /// Memeriksa apakah izin "Tampil di atas aplikasi lain" sudah aktif.
+  Future<bool> isOverlayPermissionGranted({bool fallbackState = true}) async {
+    try {
+      final result =
+          await _channel.invokeMethod<bool>('isOverlayPermissionGranted');
+      return result ?? fallbackState;
+    } on MissingPluginException {
+      return fallbackState;
+    } on PlatformException {
+      return fallbackState;
+    }
+  }
+
+  /// Membuka pengaturan izin overlay Android dan menunggu hasilnya.
+  Future<bool> requestOverlayPermission() async {
+    try {
+      final result =
+          await _channel.invokeMethod<bool>('requestOverlayPermission');
+      return result ?? false;
+    } on MissingPluginException {
+      return true;
+    } on PlatformException {
+      return false;
+    }
+  }
 }

@@ -230,7 +230,7 @@ class _MathUnlockDialogState extends State<_MathUnlockDialog> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Sesi baru berjalan $elapsed menit (Lembur)',
+                            'Sesi baru berjalan ${DateFormatters.formatMinsToHM(elapsed)} (Lembur)',
                             style: const TextStyle(
                               fontSize: 12.5,
                               fontWeight: FontWeight.w800,
@@ -238,7 +238,7 @@ class _MathUnlockDialogState extends State<_MathUnlockDialog> {
                           ),
                           const SizedBox(height: 2),
                           Text(
-                            'Pilih tunda 60 menit atau batalkan sesi dengan durasi 0j 0m.',
+                            'Pilih tunda 60 menit atau batalkan sesi dengan durasi aktual ${DateFormatters.formatMinsToHM(elapsed)}.',
                             style: Theme.of(context)
                                 .textTheme
                                 .bodySmall
@@ -266,11 +266,13 @@ class _MathUnlockDialogState extends State<_MathUnlockDialog> {
                     ),
                     const SizedBox(height: 8),
                     SleeplyPillButton(
-                      label: 'Batalkan Sesi (0j 0m)',
+                      label:
+                          'Batalkan Sesi (${DateFormatters.formatMinsToHM(elapsed)})',
                       backgroundColor: SleeplyColors.primary,
                       foregroundColor: SleeplyColors.ink,
                       onPressed: () async {
-                        await session.cancelSessionZeroDuration(
+                        final rec = await session
+                            .cancelSessionWithActualDuration(
                           uid: uid,
                           historyProvider: historyProv,
                           reportProvider: reportProv,
@@ -280,7 +282,7 @@ class _MathUnlockDialogState extends State<_MathUnlockDialog> {
                           widget.onExitSleepLock();
                           showSleeplyToast(
                             context,
-                            'Sesi dibatalkan (0j 0m) & dicatat sebagai Dibatalkan',
+                            'Sesi dibatalkan (${rec.durationLabel}) & dicatat sebagai Dibatalkan',
                           );
                         }
                       },

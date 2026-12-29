@@ -190,7 +190,7 @@ class ReportBarChart extends StatelessWidget {
             x: idx,
             barRods: [
               BarChartRodData(
-                toY: rec.durationHours.clamp(0.25, maxY),
+                toY: rec.durationHours.clamp(0.0, maxY),
                 width: 24,
                 color: barColor,
                 borderRadius: const BorderRadius.vertical(

@@ -612,8 +612,8 @@ class _HistoryTileCard extends StatelessWidget {
                     _StatusPill(
                       cancelled: record.cancelled,
                       hit: hit,
-                      underLabel: '${record.durationHours.toStringAsFixed(1)} Jam',
-                      targetLabel: '${record.durationHours.toStringAsFixed(1)} Jam',
+                      underLabel: record.durationLabel,
+                      targetLabel: record.durationLabel,
                     ),
                   ],
                 ),

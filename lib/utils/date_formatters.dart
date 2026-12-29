@@ -110,6 +110,14 @@ class DateFormatters {
     return m == 0 ? '${h}j' : '${h}j ${m}m';
   }
 
+  /// Format durasi aktual (jam desimal) tanpa batas 24 jam, mis. `0j 2m`.
+  static String formatHoursAsHM(double durationHours) {
+    final minutes = durationHours.isFinite && durationHours > 0
+        ? (durationHours * 60).round()
+        : 0;
+    return formatMinsToHM(minutes);
+  }
+
   static String formatDurationLabel(int totalMinutes) {
     final safe = totalMinutes < 0 ? 0 : totalMinutes;
     final h = safe ~/ 60;

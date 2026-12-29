@@ -1,0 +1,264 @@
+package id.ac.unida.sleeply.sleeply
+
+import android.app.Activity
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.Build
+import android.os.IBinder
+import android.os.SystemClock
+import android.provider.Settings
+
+/**
+ * Foreground service yang aktif hanya selama sesi Sleep Lock berjalan.
+ * Tugasnya: mendengarkan ACTION_USER_PRESENT / ACTION_SCREEN_ON dan membawa
+ * kembali SleepLockScreen ("Sleep Well") ke foreground setelah HP dibuka.
+ */
+class SleepLockGuardService : Service() {
+    private var lockEventReceiver: BroadcastReceiver? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        createNotificationChannels(this)
+        registerLockEventReceiver()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        startForeground(NOTIFICATION_ID, buildOngoingNotification(this))
+        if (!isSleepLockActive(this)) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        return START_STICKY
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onDestroy() {
+        unregisterLockEventReceiver()
+        super.onDestroy()
+    }
+
+    private fun registerLockEventReceiver() {
+        if (lockEventReceiver != null) return
+        val receiver = SleepLockEventReceiver()
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_USER_PRESENT)
+            addAction(Intent.ACTION_SCREEN_ON)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
+        } else {
+            @Suppress("DEPRECATION")
+            registerReceiver(receiver, filter)
+        }
+        lockEventReceiver = receiver
+    }
+
+    private fun unregisterLockEventReceiver() {
+        val receiver = lockEventReceiver ?: return
+        lockEventReceiver = null
+        try {
+            unregisterReceiver(receiver)
+        } catch (_: IllegalArgumentException) {
+            // Sudah tidak terdaftar.
+        }
+    }
+
+    companion object {
+        const val PREFS_NAME = "sleeply_lock_state"
+        const val KEY_ACTIVE = "sleep_lock_active"
+        const val ACTION_SHOW_SLEEP_LOCK =
+            "id.ac.unida.sleeply.sleeply.action.SHOW_SLEEP_LOCK"
+
+        private const val ACTION_START =
+            "id.ac.unida.sleeply.sleeply.action.START_LOCK_GUARD"
+        private const val CHANNEL_ID = "sleeply_lock_guard"
+        private const val ALERT_CHANNEL_ID = "sleeply_lock_guard_alert"
+        private const val NOTIFICATION_ID = 8501
+        private const val FULLSCREEN_NOTIFICATION_ID = 8502
+        private const val BRING_DEBOUNCE_MS = 350L
+
+        @Volatile
+        private var lastBringAt = 0L
+
+        fun isSleepLockActive(context: Context): Boolean {
+            return context
+                .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .getBoolean(KEY_ACTIVE, false)
+        }
+
+        fun persistActive(context: Context, active: Boolean) {
+            context
+                .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean(KEY_ACTIVE, active)
+                .apply()
+        }
+
+        fun start(context: Context) {
+            val intent = Intent(context, SleepLockGuardService::class.java).apply {
+                action = ACTION_START
+            }
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    context.startForegroundService(intent)
+                } else {
+                    context.startService(intent)
+                }
+            } catch (_: Exception) {
+                // Android 12+ dapat menolak start FGS dari background; event
+                // receiver tetap menjadi cadangan saat layar dibuka kembali.
+            }
+        }
+
+        fun stop(context: Context) {
+            try {
+                context.stopService(Intent(context, SleepLockGuardService::class.java))
+            } catch (_: Exception) {
+                // Abaikan bila service belum berjalan.
+            }
+        }
+
+        /**
+         * Membawa MainActivity (yang menampilkan SleepLockScreen) ke depan.
+         * Bila izin overlay belum ada, kirim juga notifikasi full-screen intent
+         * sebagai jalur cadangan agar Android tetap mengizinkan activity tampil.
+         */
+        fun bringSleepLockToFront(context: Context, ignoreDebounce: Boolean = false) {
+            if (!isSleepLockActive(context)) return
+
+            val now = SystemClock.elapsedRealtime()
+            synchronized(this) {
+                if (!ignoreDebounce && now - lastBringAt < BRING_DEBOUNCE_MS) {
+                    return
+                }
+                lastBringAt = now
+            }
+
+            val intent = Intent(context, MainActivity::class.java).apply {
+                action = ACTION_SHOW_SLEEP_LOCK
+                addFlags(
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                        Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+                )
+                if (context !is Activity) {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+            }
+
+            try {
+                context.startActivity(intent)
+            } catch (_: Exception) {
+                // Cadangan di bawah tetap dijalankan.
+            }
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
+                !Settings.canDrawOverlays(context)
+            ) {
+                postFullScreenFallback(context)
+            }
+        }
+
+        private fun postFullScreenFallback(context: Context) {
+            try {
+                val manager =
+                    context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                createNotificationChannels(context)
+                manager.notify(
+                    FULLSCREEN_NOTIFICATION_ID,
+                    buildFullScreenNotification(context)
+                )
+            } catch (_: Exception) {
+                // Jangan pernah mengganggu alur layar kunci.
+            }
+        }
+
+        private fun createNotificationChannels(context: Context) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+            val manager =
+                context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+
+            val ongoing = NotificationChannel(
+                CHANNEL_ID,
+                "Penjaga Sleep Lock",
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = "Menjaga layar Sleep Well tetap aktif selama sesi tidur."
+                setShowBadge(false)
+            }
+            val alert = NotificationChannel(
+                ALERT_CHANNEL_ID,
+                "Sleep Lock Aktif",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "Menampilkan kembali layar Sleep Well setelah HP dibuka."
+            }
+            manager.createNotificationChannel(ongoing)
+            manager.createNotificationChannel(alert)
+        }
+
+        private fun contentPendingIntent(context: Context): PendingIntent {
+            val intent = Intent(context, MainActivity::class.java).apply {
+                action = ACTION_SHOW_SLEEP_LOCK
+                addFlags(
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                        Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+                )
+            }
+            val flags = PendingIntent.FLAG_UPDATE_CURRENT or
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    PendingIntent.FLAG_IMMUTABLE
+                } else {
+                    0
+                }
+            return PendingIntent.getActivity(context, 100, intent, flags)
+        }
+
+        private fun buildOngoingNotification(context: Context): Notification {
+            val pendingIntent = contentPendingIntent(context)
+            val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                Notification.Builder(context, CHANNEL_ID)
+            } else {
+                @Suppress("DEPRECATION")
+                Notification.Builder(context)
+            }
+            return builder
+                .setSmallIcon(R.mipmap.ic_launcher)
+                .setContentTitle("Sleep Well aktif")
+                .setContentText("Layar kunci Sleeply sedang menjaga sesi tidurmu.")
+                .setContentIntent(pendingIntent)
+                .setOngoing(true)
+                .setCategory(Notification.CATEGORY_SERVICE)
+                .build()
+        }
+
+        private fun buildFullScreenNotification(context: Context): Notification {
+            val pendingIntent = contentPendingIntent(context)
+            val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                Notification.Builder(context, ALERT_CHANNEL_ID)
+            } else {
+                @Suppress("DEPRECATION")
+                Notification.Builder(context)
+            }
+            builder
+                .setSmallIcon(R.mipmap.ic_launcher)
+                .setContentTitle("Sleep Well")
+                .setContentText("Ketuk untuk kembali ke Sleep Lock aktif.")
+                .setContentIntent(pendingIntent)
+                .setAutoCancel(true)
+                .setCategory(Notification.CATEGORY_ALARM)
+                .setPriority(Notification.PRIORITY_MAX)
+                .setFullScreenIntent(pendingIntent, true)
+            return builder.build()
+        }
+    }
+}
