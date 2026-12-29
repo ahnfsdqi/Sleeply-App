@@ -53,6 +53,9 @@ class MainActivity : FlutterActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         sleepLockActive = SleepLockGuardService.isSleepLockActive(this)
+        if (sleepLockActive) {
+            applyLockScreenFlags(true)
+        }
         handleLaunchIntent(intent)
     }
 
@@ -73,6 +76,9 @@ class MainActivity : FlutterActivity() {
         val openFromAlarm = action == SleepLockGuardService.ACTION_SHOW_SLEEP_LOCK ||
             target.getBooleanExtra(SleepLockAlarmScheduler.EXTRA_OPEN_SLEEP_LOCK, false)
         if (!openFromAlarm) return
+
+        // Izinkan Sleep Well tampil di atas keyguard dan nyalakan layar.
+        applyLockScreenFlags(true)
 
         val trigger = hashMapOf<String, Any?>(
             "source" to "native_alarm",
@@ -158,7 +164,7 @@ class MainActivity : FlutterActivity() {
                         applySleepLockState(active)
                         result.success(true)
                     }
-                    "isOverlayPermissionGranted" -> {
+                    "isOverlayPermissionGranted", "canDrawOverlays" -> {
                         result.success(canDrawOverlays())
                     }
                     "requestOverlayPermission" -> {
@@ -196,6 +202,7 @@ class MainActivity : FlutterActivity() {
     private fun applySleepLockState(active: Boolean) {
         sleepLockActive = active
         guardSuppressedUntil = 0L
+        applyLockScreenFlags(active)
         if (active) {
             SleepLockGuardService.persistActive(this, true)
             SleepLockGuardService.start(this)
@@ -203,6 +210,14 @@ class MainActivity : FlutterActivity() {
             mainHandler.removeCallbacks(reassertLockRunnable)
             SleepLockGuardService.persistActive(this, false)
             SleepLockGuardService.stop(this)
+        }
+    }
+
+    /** Menampilkan activity di atas keyguard dan menyalakan layar saat Sleep Lock. */
+    private fun applyLockScreenFlags(show: Boolean) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            setShowWhenLocked(show)
+            setTurnScreenOn(show)
         }
     }
 

@@ -13,6 +13,7 @@ import '../services/notification_service.dart';
 import '../utils/date_formatters.dart';
 import '../utils/sleep_validators.dart';
 import 'history_provider.dart';
+import 'notification_log_provider.dart';
 import 'report_provider.dart';
 
 class SleepSessionProvider extends ChangeNotifier {
@@ -20,13 +21,15 @@ class SleepSessionProvider extends ChangeNotifier {
     this._cache,
     this._audioService,
     this._deviceAdminService,
-    this._notificationService,
-  );
+    this._notificationService, {
+    NotificationLogProvider? notificationLogs,
+  }) : _notificationLogs = notificationLogs ?? NotificationLogProvider(_cache);
 
   final LocalCacheService _cache;
   final SleepAudioService _audioService;
   final DeviceAdminService _deviceAdminService;
   final NotificationService _notificationService;
+  final NotificationLogProvider _notificationLogs;
 
   ActiveSleepSession? _activeSession;
   bool _isSleepLockOpen = false;
@@ -104,6 +107,7 @@ class SleepSessionProvider extends ChangeNotifier {
     _snooze60Timer?.cancel();
     _snooze60ResumeAt = null;
 
+    final hadSavedSession = _cache.getActiveSession() != null;
     final startMs =
         recoveredStartTime?.millisecondsSinceEpoch ??
         DateTime.now().millisecondsSinceEpoch;
@@ -118,6 +122,12 @@ class SleepSessionProvider extends ChangeNotifier {
       scheduleId: activeSchedule?.id,
     );
     await _cache.saveActiveSession(_activeSession);
+
+    if (!hadSavedSession) {
+      await _notificationLogs.logSleepLockOn(
+        startTime: DateTime.fromMillisecondsSinceEpoch(startMs),
+      );
+    }
 
     _isWakeAlarmOpen = false;
     _isSleepLockOpen = true;
@@ -159,11 +169,25 @@ class SleepSessionProvider extends ChangeNotifier {
   Future<void> snoozeSleepSession60Minutes({
     required VoidCallback onResumeSleepLock,
   }) async {
+    final now = DateTime.now();
+    final hadSession = _activeSession != null;
+    final totalMins = _actualMinutesBetween(_sessionStartTime(now), now);
+
     await _audioService.stopAll();
     await _deviceAdminService.setSleepLockActive(false);
     await _cache.saveActiveSession(null);
     _activeSession = null;
     _isSleepLockOpen = false;
+
+    if (hadSession) {
+      await _notificationLogs.logSleepLockCancelled(
+        durationMinutes: totalMins,
+        recordedAsSleep: false,
+        finishedAt: now,
+        customMessage:
+            'Sesi Sleep Lock ditunda 60 menit (${DateFormatters.formatMinsToHM(totalMins)} • tidak dicatat sebagai tidur)',
+      );
+    }
 
     _snooze60Timer?.cancel();
     _snooze60ResumeAt = DateTime.now().add(const Duration(minutes: 60));
@@ -175,7 +199,8 @@ class SleepSessionProvider extends ChangeNotifier {
   }
 
   /// Membatalkan sesi lebih awal dengan durasi aktual sejak Sleep Lock dimulai.
-  Future<SleepRecord> cancelSessionWithActualDuration({
+  /// Sesi di bawah 15 menit tidak disimpan sebagai catatan tidur.
+  Future<SleepRecord?> cancelSessionWithActualDuration({
     required String uid,
     required HistoryProvider historyProvider,
     required ReportProvider reportProvider,
@@ -187,22 +212,32 @@ class SleepSessionProvider extends ChangeNotifier {
     final now = DateTime.now();
     final startTime = _sessionStartTime(now);
     final totalMins = _actualMinutesBetween(startTime, now);
-    final effective = SleepValidators.getEffectiveSleepDate(startTime);
+    final recordable = SleepValidators.isRecordableSleepSession(totalMins);
 
-    final record = SleepRecord(
-      id: 'hist-${now.millisecondsSinceEpoch}',
-      timestamp: effective.millisecondsSinceEpoch,
-      dateLabel: DateFormatters.formatRecordDateLabel(effective),
-      shortDay: DateFormatters.shortWeekday(effective),
-      bedtime: DateFormatters.formatHHMM(startTime),
-      waketime: DateFormatters.formatHHMM(now),
-      durationHours: double.parse((totalMins / 60.0).toStringAsFixed(4)),
-      durationLabel: DateFormatters.formatMinsToHM(totalMins),
-      cancelled: true,
+    SleepRecord? record;
+    if (recordable) {
+      final effective = SleepValidators.getEffectiveSleepDate(startTime);
+      record = SleepRecord(
+        id: 'hist-${now.millisecondsSinceEpoch}',
+        timestamp: effective.millisecondsSinceEpoch,
+        dateLabel: DateFormatters.formatRecordDateLabel(effective),
+        shortDay: DateFormatters.shortWeekday(effective),
+        bedtime: DateFormatters.formatHHMM(startTime),
+        waketime: DateFormatters.formatHHMM(now),
+        durationHours: double.parse((totalMins / 60.0).toStringAsFixed(4)),
+        durationLabel: DateFormatters.formatMinsToHM(totalMins),
+        cancelled: true,
+      );
+
+      await historyProvider.addRecord(uid, record);
+      reportProvider.addLocalRecord(record);
+    }
+
+    await _notificationLogs.logSleepLockCancelled(
+      durationMinutes: totalMins,
+      recordedAsSleep: recordable,
+      finishedAt: now,
     );
-
-    await historyProvider.addRecord(uid, record);
-    reportProvider.addLocalRecord(record);
 
     _activeSession = null;
     _isSleepLockOpen = false;
@@ -244,6 +279,10 @@ class SleepSessionProvider extends ChangeNotifier {
 
     await historyProvider.addRecord(uid, record);
     reportProvider.addLocalRecord(record);
+    await _notificationLogs.logSleepLockCompleted(
+      durationMinutes: totalMins,
+      finishedAt: now,
+    );
 
     _activeSession = null;
     _isSleepLockOpen = false;
@@ -332,6 +371,10 @@ class SleepSessionProvider extends ChangeNotifier {
 
     await historyProvider.addRecord(uid, record);
     reportProvider.addLocalRecord(record);
+    await _notificationLogs.logSleepLockCompleted(
+      durationMinutes: totalMins,
+      finishedAt: now,
+    );
 
     _activeSession = null;
     _isWakeAlarmOpen = false;

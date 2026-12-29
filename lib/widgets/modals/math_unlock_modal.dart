@@ -92,6 +92,8 @@ class _MathUnlockDialogState extends State<_MathUnlockDialog> {
 
     final elapsed = session.elapsedMinutes;
     final isOvertime = SleepValidators.isOvertimeCancel(elapsed);
+    final isRecordable = SleepValidators.isRecordableSleepSession(elapsed);
+    final elapsedLabel = DateFormatters.formatMinsToHM(elapsed);
     final defaultBed = session.activeSession?.bedtime ?? '22:30';
     final nowHM = DateFormatters.formatHHMM(DateTime.now());
     final previewMins = _correctedStartHHMM != null
@@ -146,6 +148,29 @@ class _MathUnlockDialogState extends State<_MathUnlockDialog> {
                       .textTheme
                       .bodySmall
                       ?.copyWith(fontSize: 12),
+                ),
+                const SizedBox(height: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
+                  ),
+                  decoration: BoxDecoration(
+                    color: SleeplyColors.accentYellow.withValues(alpha: 0.22),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: SleeplyColors.ink.withValues(alpha: 0.25),
+                    ),
+                  ),
+                  child: const Text(
+                    'Catatan: sesi tidur di bawah 15 menit tidak dihitung dan tidak disimpan sebagai catatan tidur.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      height: 1.35,
+                    ),
+                  ),
                 ),
                 const SizedBox(height: 14),
                 DashedBorderBox(
@@ -230,7 +255,7 @@ class _MathUnlockDialogState extends State<_MathUnlockDialog> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Sesi tidur baru berjalan ${DateFormatters.formatMinsToHM(elapsed)}',
+                            'Sesi tidur baru berjalan $elapsedLabel',
                             style: const TextStyle(
                               fontSize: 12.5,
                               fontWeight: FontWeight.w800,
@@ -238,7 +263,9 @@ class _MathUnlockDialogState extends State<_MathUnlockDialog> {
                           ),
                           const SizedBox(height: 2),
                           Text(
-                            'Pilih tunda 60 menit atau batalkan sesi dengan durasi aktual ${DateFormatters.formatMinsToHM(elapsed)}.',
+                            isRecordable
+                                ? 'Pilih tunda 60 menit atau batalkan sesi dengan durasi aktual $elapsedLabel yang akan disimpan ke Riwayat.'
+                                : 'Pilih tunda 60 menit atau batalkan sesi. Karena masih di bawah 15 menit, sesi ini tidak akan disimpan ke Riwayat.',
                             style: Theme.of(context)
                                 .textTheme
                                 .bodySmall
@@ -266,8 +293,9 @@ class _MathUnlockDialogState extends State<_MathUnlockDialog> {
                     ),
                     const SizedBox(height: 8),
                     SleeplyPillButton(
-                      label:
-                          'Batalkan Sesi (${DateFormatters.formatMinsToHM(elapsed)})',
+                      label: isRecordable
+                          ? 'Batalkan Sesi ($elapsedLabel)'
+                          : 'Batalkan Sesi ($elapsedLabel • tidak dicatat)',
                       backgroundColor: SleeplyColors.primary,
                       foregroundColor: SleeplyColors.ink,
                       onPressed: () async {
@@ -282,7 +310,9 @@ class _MathUnlockDialogState extends State<_MathUnlockDialog> {
                           widget.onExitSleepLock();
                           showSleeplyToast(
                             context,
-                            'Sesi dibatalkan (${rec.durationLabel}) & dicatat sebagai Dibatalkan',
+                            rec != null
+                                ? 'Sesi dibatalkan (${rec.durationLabel}) & dicatat sebagai Dibatalkan'
+                                : 'Sesi dibatalkan ($elapsedLabel) • tidak dicatat sebagai tidur',
                           );
                         }
                       },

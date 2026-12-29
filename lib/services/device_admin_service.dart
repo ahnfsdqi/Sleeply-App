@@ -113,6 +113,19 @@ class DeviceAdminService {
     }
   }
 
+  /// Memeriksa apakah izin "Tampil di atas aplikasi lain" sudah aktif
+  /// (Settings.canDrawOverlays di Android).
+  Future<bool> canDrawOverlays({bool fallbackState = true}) async {
+    try {
+      final result = await _channel.invokeMethod<bool>('canDrawOverlays');
+      return result ?? fallbackState;
+    } on MissingPluginException {
+      return fallbackState;
+    } on PlatformException {
+      return fallbackState;
+    }
+  }
+
   /// Memeriksa apakah izin "Tampil di atas aplikasi lain" sudah aktif.
   Future<bool> isOverlayPermissionGranted({bool fallbackState = true}) async {
     try {

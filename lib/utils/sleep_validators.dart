@@ -144,6 +144,12 @@ class SleepValidators {
   static bool isOvertimeCancel(int elapsedMinutes) => elapsedMinutes < 60;
 
   static bool isEarlyWake(int elapsedMinutes) => elapsedMinutes >= 60;
+
+  /// Sesi tidur di bawah 15 menit tidak dihitung sebagai catatan tidur.
+  static const int minimumRecordableSleepMinutes = 15;
+
+  static bool isRecordableSleepSession(int durationMinutes) =>
+      durationMinutes >= minimumRecordableSleepMinutes;
 }
 
 class ReportSummary {

@@ -8,6 +8,7 @@ import 'package:provider/provider.dart';
 import '../providers/auth_provider.dart';
 import '../providers/schedule_provider.dart';
 import '../providers/settings_provider.dart';
+import '../services/device_admin_service.dart';
 import '../services/notification_service.dart';
 import '../theme/sleeply_theme.dart';
 import '../utils/date_formatters.dart';
@@ -15,6 +16,7 @@ import '../widgets/modals/confirm_dialog.dart';
 import '../widgets/modals/device_admin_modal.dart';
 import '../widgets/modals/profile_edit_modal.dart';
 import '../widgets/modals/sleep_goal_modal.dart';
+import '../widgets/modals/sleep_lock_permission_modal.dart';
 import '../widgets/sleeply_button.dart';
 import '../widgets/sleeply_card.dart';
 import '../widgets/sleeply_toast.dart';
@@ -162,6 +164,11 @@ class SettingsScreen extends StatelessWidget {
                     if (approved && context.mounted) {
                       final ok = await settingsProv.enableDeviceAdmin();
 
+                      if (ok && context.mounted) {
+                        // Bila overlay belum aktif, tampilkan panduan izin.
+                        await ensureSleepLockPermissions(context);
+                      }
+
                       if (context.mounted) {
                         showSleeplyToast(
                           context,
@@ -183,6 +190,8 @@ class SettingsScreen extends StatelessWidget {
                   }
                 },
               ),
+              const SizedBox(height: 10),
+              const _SleepLockPermissionSummaryTile(),
               const SizedBox(height: 10),
               _SettingsSwitchTile(
                 icon: LucideIcons.bell,
@@ -310,6 +319,93 @@ class SettingsScreen extends StatelessWidget {
     }
 
     return Image.network(path, fit: BoxFit.cover, width: 54, height: 54);
+  }
+}
+
+class _SleepLockPermissionSummaryTile extends StatefulWidget {
+  const _SleepLockPermissionSummaryTile();
+
+  @override
+  State<_SleepLockPermissionSummaryTile> createState() =>
+      _SleepLockPermissionSummaryTileState();
+}
+
+class _SleepLockPermissionSummaryTileState
+    extends State<_SleepLockPermissionSummaryTile> {
+  bool? _overlayGranted;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _refreshOverlay());
+  }
+
+  Future<void> _refreshOverlay() async {
+    if (!mounted) return;
+    final granted = await context
+        .read<DeviceAdminService>()
+        .isOverlayPermissionGranted();
+    if (!mounted) return;
+    setState(() => _overlayGranted = granted);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final adminActive = context.watch<SettingsProvider>().settings.deviceAdmin;
+    final overlayActive = _overlayGranted ?? false;
+    final allActive = adminActive && overlayActive;
+    final statusText = allActive
+        ? 'Overlay & Device Admin aktif — Sleep Lock siap berjalan otomatis.'
+        : 'Overlay: ${overlayActive ? 'aktif' : 'belum aktif'} • Device Admin: ${adminActive ? 'aktif' : 'belum aktif'}. Ketuk untuk panduan izin.';
+
+    return _SettingsActionTile(
+      icon: LucideIcons.shieldAlert,
+      iconBg: allActive ? SleeplyColors.catGreen : SleeplyColors.accentYellow,
+      iconFg: SleeplyColors.ink,
+      title: 'Izin Sleep Lock (Overlay & Device Admin)',
+      subtitle: statusText,
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            decoration: BoxDecoration(
+              color: allActive
+                  ? SleeplyColors.successBg
+                  : SleeplyColors.accentYellow.withValues(alpha: 0.25),
+              borderRadius: BorderRadius.circular(999),
+              border: Border.all(
+                color: SleeplyColors.ink.withValues(alpha: 0.35),
+                width: 1.2,
+              ),
+            ),
+            child: Text(
+              allActive ? 'Aktif' : 'Perlu Izin',
+              style: TextStyle(
+                fontSize: 10.5,
+                fontWeight: FontWeight.w800,
+                color: allActive
+                    ? SleeplyColors.successFg
+                    : SleeplyColors.ink,
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
+          const Icon(LucideIcons.chevronRight, size: 16),
+        ],
+      ),
+      onTap: () async {
+        final ready = await ensureSleepLockPermissions(context);
+        await _refreshOverlay();
+        if (!context.mounted) return;
+        showSleeplyToast(
+          context,
+          ready
+              ? 'Semua izin Sleep Lock sudah aktif'
+              : 'Izin Sleep Lock belum lengkap. Ikuti panduan untuk mengaktifkannya.',
+        );
+      },
+    );
   }
 }
 

@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import 'app.dart';
 import 'providers/auth_provider.dart';
 import 'providers/history_provider.dart';
+import 'providers/notification_log_provider.dart';
 import 'providers/report_provider.dart';
 import 'providers/schedule_provider.dart';
 import 'providers/settings_provider.dart';
@@ -31,6 +32,7 @@ Future<void> main() async {
   final itunesService = ItunesService(localCache);
   final audioService = SleepAudioService(itunesService);
   final deviceAdminService = DeviceAdminService();
+  final notificationLogProvider = NotificationLogProvider(localCache);
   final hasSavedActiveSession =
       localCache.getActiveSession()?.active ?? false;
   if (hasSavedActiveSession) {
@@ -74,12 +76,16 @@ Future<void> main() async {
         ChangeNotifierProvider<ReportProvider>(
           create: (_) => ReportProvider(firestoreService),
         ),
+        ChangeNotifierProvider<NotificationLogProvider>.value(
+          value: notificationLogProvider,
+        ),
         ChangeNotifierProvider<SleepSessionProvider>(
           create: (_) => SleepSessionProvider(
             localCache,
             audioService,
             deviceAdminService,
             notificationService,
+            notificationLogs: notificationLogProvider,
           ),
         ),
       ],

@@ -113,6 +113,15 @@ void main() {
     });
   });
 
+  group('Aturan minimum 15 menit untuk catatan tidur', () {
+    test('Sesi di bawah 15 menit tidak dihitung sebagai catatan tidur', () {
+      expect(SleepValidators.isRecordableSleepSession(0), isFalse);
+      expect(SleepValidators.isRecordableSleepSession(14), isFalse);
+      expect(SleepValidators.isRecordableSleepSession(15), isTrue);
+      expect(SleepValidators.isRecordableSleepSession(90), isTrue);
+    });
+  });
+
   group('BB-10: Guard Clause Laporan Kosong', () {
     test('0 data menghasilkan 0.0 tanpa NaN', () {
       final summary = ReportSummary.fromRecords(const <SleepRecord>[], 8.0);

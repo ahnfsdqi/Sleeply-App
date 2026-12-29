@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../models/active_sleep_session.dart';
 import '../models/app_settings.dart';
 import '../models/itunes_track.dart';
+import '../models/sleep_notification_log.dart';
 import '../models/sleep_record.dart';
 import '../models/sleep_schedule.dart';
 import '../models/user_profile.dart';
@@ -24,6 +25,7 @@ class LocalCacheService {
   static const _kSettings = 'sleeply_settings_v1';
   static const _kItunesCatalog = 'sleeply_itunes_catalog_v1';
   static const _kActiveSession = 'sleeply_active_sleep_session_v1';
+  static const _kNotificationLogs = 'sleeply_notification_logs_v1';
 
   static Future<LocalCacheService> create() async {
     final prefs = await SharedPreferences.getInstance();
@@ -319,5 +321,36 @@ class LocalCacheService {
     } else {
       await _prefs.setString(_kActiveSession, jsonEncode(session.toJson()));
     }
+  }
+
+  // ============================================================
+  // SLEEP NOTIFICATION HISTORY
+  // ============================================================
+
+  List<SleepNotificationLog> getNotificationLogs() {
+    final raw = _prefs.getString(_kNotificationLogs);
+
+    if (raw == null || raw.isEmpty) return [];
+
+    try {
+      final decoded = jsonDecode(raw) as List<dynamic>;
+      return decoded
+          .whereType<Map<String, dynamic>>()
+          .map(SleepNotificationLog.fromJson)
+          .toList();
+    } catch (_) {
+      return [];
+    }
+  }
+
+  Future<void> saveNotificationLogs(List<SleepNotificationLog> logs) async {
+    await _prefs.setString(
+      _kNotificationLogs,
+      jsonEncode(logs.map((e) => e.toJson()).toList()),
+    );
+  }
+
+  Future<void> clearNotificationLogs() async {
+    await _prefs.remove(_kNotificationLogs);
   }
 }

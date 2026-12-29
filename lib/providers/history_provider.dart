@@ -83,6 +83,10 @@ class HistoryProvider extends ChangeNotifier {
   }
 
   Future<void> addRecord(String uid, SleepRecord record) async {
+    final durationMinutes = (record.durationHours * 60).round();
+    if (!SleepValidators.isRecordableSleepSession(durationMinutes)) {
+      return;
+    }
     await _firestoreService.addHistoryRecord(uid, record);
     _records.insert(0, record);
     notifyListeners();

@@ -1,6 +1,5 @@
 package id.ac.unida.sleeply.sleeply
 
-import android.app.Activity
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -127,6 +126,28 @@ class SleepLockGuardService : Service() {
         }
 
         /**
+         * Menampilkan notifikasi kanal IMPORTANCE_HIGH dengan full-screen intent
+         * agar Sleep Well dapat muncul otomatis saat alarm tidur berbunyi.
+         */
+        fun showFullScreenAlert(
+            context: Context,
+            scheduleId: String? = null,
+            scheduleTitle: String? = null
+        ) {
+            try {
+                val manager =
+                    context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                createNotificationChannels(context)
+                manager.notify(
+                    FULLSCREEN_NOTIFICATION_ID,
+                    buildFullScreenNotification(context, scheduleId, scheduleTitle)
+                )
+            } catch (_: Exception) {
+                // Jangan pernah mengganggu alur layar kunci.
+            }
+        }
+
+        /**
          * Membawa MainActivity (yang menampilkan SleepLockScreen) ke depan.
          * Bila izin overlay belum ada, kirim juga notifikasi full-screen intent
          * sebagai jalur cadangan agar Android tetap mengizinkan activity tampil.
@@ -150,13 +171,10 @@ class SleepLockGuardService : Service() {
             val intent = Intent(context, MainActivity::class.java).apply {
                 action = ACTION_SHOW_SLEEP_LOCK
                 addFlags(
-                    Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                    Intent.FLAG_ACTIVITY_NEW_TASK or
                         Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                        Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP
                 )
-                if (context !is Activity) {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
                 if (!scheduleId.isNullOrEmpty()) {
                     putExtra(SleepLockAlarmScheduler.EXTRA_SCHEDULE_ID, scheduleId)
                 }
@@ -183,17 +201,7 @@ class SleepLockGuardService : Service() {
             scheduleId: String? = null,
             scheduleTitle: String? = null
         ) {
-            try {
-                val manager =
-                    context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-                createNotificationChannels(context)
-                manager.notify(
-                    FULLSCREEN_NOTIFICATION_ID,
-                    buildFullScreenNotification(context, scheduleId, scheduleTitle)
-                )
-            } catch (_: Exception) {
-                // Jangan pernah mengganggu alur layar kunci.
-            }
+            showFullScreenAlert(context, scheduleId, scheduleTitle)
         }
 
         private fun createNotificationChannels(context: Context) {
@@ -228,9 +236,9 @@ class SleepLockGuardService : Service() {
             val intent = Intent(context, MainActivity::class.java).apply {
                 action = ACTION_SHOW_SLEEP_LOCK
                 addFlags(
-                    Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                    Intent.FLAG_ACTIVITY_NEW_TASK or
                         Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                        Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP
                 )
                 if (!scheduleId.isNullOrEmpty()) {
                     putExtra(SleepLockAlarmScheduler.EXTRA_SCHEDULE_ID, scheduleId)

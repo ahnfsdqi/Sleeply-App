@@ -6,6 +6,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:provider/provider.dart';
 
 import '../providers/auth_provider.dart';
+import '../providers/notification_log_provider.dart';
 import '../theme/sleeply_decorations.dart';
 import '../theme/sleeply_theme.dart';
 import '../widgets/floating_pill_nav.dart';
@@ -13,6 +14,7 @@ import '../widgets/sleeply_card.dart';
 import '../widgets/sleeply_mascot.dart';
 import 'dashboard_screen.dart';
 import 'history_screen.dart';
+import 'notification_history_screen.dart';
 import 'report_screen.dart';
 import 'schedule_list_screen.dart';
 import 'settings_screen.dart';
@@ -41,6 +43,8 @@ class _MainShellScreenState extends State<MainShellScreen> {
   @override
   Widget build(BuildContext context) {
     final user = context.watch<AuthProvider>().user;
+    final hasUnreadNotifications =
+        context.watch<NotificationLogProvider>().hasUnread;
 
     return Scaffold(
       extendBody: true,
@@ -107,23 +111,70 @@ class _MainShellScreenState extends State<MainShellScreen> {
                               ],
                             ),
                           ),
-                          Container(
-                            width: 44,
-                            height: 44,
-                            decoration: BoxDecoration(
-                              color: SleeplyDecorations.softCreamSurface(
-                                context,
+                          Semantics(
+                            button: true,
+                            label: 'Riwayat Notifikasi',
+                            child: Tooltip(
+                              message: 'Riwayat Notifikasi',
+                              child: GestureDetector(
+                                behavior: HitTestBehavior.opaque,
+                                onTap: () async {
+                                  final logProvider =
+                                      context.read<NotificationLogProvider>();
+                                  await logProvider.markAllRead();
+                                  if (!context.mounted) return;
+                                  await Navigator.of(context).push(
+                                    MaterialPageRoute<void>(
+                                      builder: (_) =>
+                                          const NotificationHistoryScreen(),
+                                    ),
+                                  );
+                                },
+                                child: Stack(
+                                  clipBehavior: Clip.none,
+                                  children: [
+                                    Container(
+                                      width: 44,
+                                      height: 44,
+                                      decoration: BoxDecoration(
+                                        color: SleeplyDecorations
+                                            .softCreamSurface(context),
+                                        shape: BoxShape.circle,
+                                        border: Border.all(
+                                          color: SleeplyDecorations.borderColor(
+                                            context,
+                                          ),
+                                          width: 1.5,
+                                        ),
+                                      ),
+                                      child: Icon(
+                                        LucideIcons.bell,
+                                        size: 18,
+                                        color: SleeplyDecorations.inkColor(
+                                          context,
+                                        ),
+                                      ),
+                                    ),
+                                    if (hasUnreadNotifications)
+                                      Positioned(
+                                        top: 1,
+                                        right: 1,
+                                        child: Container(
+                                          width: 12,
+                                          height: 12,
+                                          decoration: BoxDecoration(
+                                            color: SleeplyColors.accentBlue,
+                                            shape: BoxShape.circle,
+                                            border: Border.all(
+                                              color: SleeplyColors.ink,
+                                              width: 1.5,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                  ],
+                                ),
                               ),
-                              shape: BoxShape.circle,
-                              border: Border.all(
-                                color: SleeplyDecorations.borderColor(context),
-                                width: 1.5,
-                              ),
-                            ),
-                            child: Icon(
-                              LucideIcons.bell,
-                              size: 18,
-                              color: SleeplyDecorations.inkColor(context),
                             ),
                           ),
                         ],

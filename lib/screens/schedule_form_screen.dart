@@ -8,6 +8,7 @@ import '../providers/settings_provider.dart';
 import '../theme/sleeply_decorations.dart';
 import '../theme/sleeply_theme.dart';
 import '../utils/sleep_validators.dart';
+import '../widgets/modals/sleep_lock_permission_modal.dart';
 import '../widgets/modals/sleep_music_picker_modal.dart';
 import '../widgets/modals/wake_alarm_picker_modal.dart';
 import '../widgets/sleeply_button.dart';
@@ -108,6 +109,21 @@ class _ScheduleFormScreenState extends State<ScheduleFormScreen> {
       wakeMusicId: _wakeMusicId,
       active: widget.editingSchedule?.active ?? true,
     );
+
+    // Jadwal aktif memerlukan izin overlay + Device Admin agar Sleep Lock
+    // otomatis dapat mengunci layar dan menampilkan Sleep Well.
+    if (candidate.active) {
+      final permissionsGranted = await ensureSleepLockPermissions(context);
+      if (!mounted) return;
+      if (!permissionsGranted) {
+        setState(() => _isSaving = false);
+        showSleeplyToast(
+          context,
+          'Izin Sleep Lock belum lengkap. Aktifkan Device Admin dan izin tampil di atas aplikasi lain.',
+        );
+        return;
+      }
+    }
 
     final err = await schedProv.saveSchedule(
       uid: uid,
