@@ -35,12 +35,6 @@ class SleepAudioService extends ChangeNotifier {
   // GETTERS
   // ============================================================
 
-  String? get playingId => _playingId;
-
-  String? get playingContext => _playingContext;
-
-  String? get loadingContext => _loadingContext;
-
   bool get isOfflineFallback => _isOfflineFallback;
 
   bool isPlaying(String id, String context) {

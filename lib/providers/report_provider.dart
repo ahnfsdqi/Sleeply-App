@@ -22,7 +22,6 @@ class ReportProvider extends ChangeNotifier {
   late DateTime _endDate;
   int? _selectedBarIndex;
 
-  List<SleepRecord> get allRecords => List.unmodifiable(_allRecords);
   bool get isLoading => _isLoading;
   String? get errorMessage => _errorMessage;
   ReportPeriodPreset get preset => _preset;

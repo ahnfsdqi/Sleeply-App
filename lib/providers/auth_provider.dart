@@ -10,12 +10,10 @@ class AuthProvider extends ChangeNotifier {
   final LocalCacheService _cache;
 
   UserProfile? _user;
-  bool _onboarded = false;
   bool _isLoading = false;
   String? _errorMessage;
 
   UserProfile? get user => _user;
-  bool get onboarded => _onboarded;
   bool get isLoading => _isLoading;
   String? get errorMessage => _errorMessage;
   bool get isAuthenticated => _user != null;
@@ -26,7 +24,6 @@ class AuthProvider extends ChangeNotifier {
     notifyListeners();
     try {
       _user = await _authService.restoreSession();
-      _onboarded = _cache.getOnboarded();
     } catch (e) {
       _errorMessage = e.toString();
     } finally {
@@ -41,7 +38,6 @@ class AuthProvider extends ChangeNotifier {
     notifyListeners();
     try {
       _user = await _authService.signInWithEmail(email, password);
-      _onboarded = false;
       await _cache.setOnboarded(false);
       return true;
     } catch (e) {
@@ -63,7 +59,6 @@ class AuthProvider extends ChangeNotifier {
     notifyListeners();
     try {
       _user = await _authService.registerWithEmail(name, email, password);
-      _onboarded = false;
       await _cache.setOnboarded(false);
       return true;
     } catch (e) {
@@ -81,7 +76,6 @@ class AuthProvider extends ChangeNotifier {
     notifyListeners();
     try {
       _user = await _authService.signInWithGoogle();
-      _onboarded = false;
       await _cache.setOnboarded(false);
       return true;
     } catch (e) {
@@ -110,7 +104,6 @@ class AuthProvider extends ChangeNotifier {
   }
 
   Future<void> completeOnboarding() async {
-    _onboarded = true;
     await _cache.setOnboarded(true);
     notifyListeners();
   }
@@ -118,7 +111,6 @@ class AuthProvider extends ChangeNotifier {
   Future<void> signOut() async {
     await _authService.signOut();
     _user = null;
-    _onboarded = false;
     _errorMessage = null;
     notifyListeners();
   }

@@ -78,37 +78,4 @@ class SettingsProvider extends ChangeNotifier {
     await _cache.saveSettings(_settings);
     notifyListeners();
   }
-
-  Future<void> cycleLockWallpaper() async {
-    if (_settings.customLockWallpaperPath != null) {
-      _settings = _settings.copyWith(
-        clearCustomWallpaper: true,
-        lockWallpaperIndex: 1,
-      );
-    } else {
-      _settings = _settings.copyWith(
-        lockWallpaperIndex: (_settings.lockWallpaperIndex + 1) % 4,
-      );
-    }
-    await _cache.saveSettings(_settings);
-    notifyListeners();
-  }
-
-  Future<void> setCustomLockWallpaper(String path) async {
-    _settings = _settings.copyWith(customLockWallpaperPath: path);
-    await _cache.saveSettings(_settings);
-    notifyListeners();
-  }
-
-  Future<void> updateDefaultMedia({
-    String? sleepMusicId,
-    String? wakeAlarmId,
-  }) async {
-    _settings = _settings.copyWith(
-      defaultSleepMusicId: sleepMusicId,
-      defaultWakeAlarmId: wakeAlarmId,
-    );
-    await _cache.saveSettings(_settings);
-    notifyListeners();
-  }
 }

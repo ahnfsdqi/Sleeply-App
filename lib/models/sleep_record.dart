@@ -28,32 +28,6 @@ class SleepRecord {
 
   double get targetEligibleHours => targetDurationHours ?? durationHours;
 
-  SleepRecord copyWith({
-    String? id,
-    int? timestamp,
-    String? dateLabel,
-    String? shortDay,
-    String? bedtime,
-    String? waketime,
-    double? durationHours,
-    String? durationLabel,
-    bool? cancelled,
-    double? targetDurationHours,
-  }) {
-    return SleepRecord(
-      id: id ?? this.id,
-      timestamp: timestamp ?? this.timestamp,
-      dateLabel: dateLabel ?? this.dateLabel,
-      shortDay: shortDay ?? this.shortDay,
-      bedtime: bedtime ?? this.bedtime,
-      waketime: waketime ?? this.waketime,
-      durationHours: durationHours ?? this.durationHours,
-      durationLabel: durationLabel ?? this.durationLabel,
-      cancelled: cancelled ?? this.cancelled,
-      targetDurationHours: targetDurationHours ?? this.targetDurationHours,
-    );
-  }
-
   Map<String, dynamic> toJson() {
     return {
       'id': id,

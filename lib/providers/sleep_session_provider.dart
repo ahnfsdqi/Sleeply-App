@@ -46,9 +46,7 @@ class SleepSessionProvider extends ChangeNotifier {
 
   ActiveSleepSession? get activeSession => _activeSession;
   bool get isSleepLockOpen => _isSleepLockOpen;
-  bool get isWakeAlarmOpen => _isWakeAlarmOpen;
   int get activeWakeSnoozeMinutes => _activeWakeSnoozeMinutes;
-  DateTime? get snooze60ResumeAt => _snooze60ResumeAt;
 
   void startTicker({
     required SleepSchedule? Function() getActiveSchedule,

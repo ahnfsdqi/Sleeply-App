@@ -61,3 +61,4 @@ app.*.map.json
 
 # Build outputs
 **/build/
+android/.kotlin/

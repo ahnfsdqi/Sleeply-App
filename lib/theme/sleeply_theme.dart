@@ -5,7 +5,6 @@ class SleeplyColors {
   SleeplyColors._();
 
   static const Color cream = Color(0xFFF6F4EC);
-  static const Color outer = Color(0xFFEAE7DC);
   static const Color surface = Color(0xFFFFFFFF);
   static const Color ink = Color(0xFF18181B);
   static const Color shadowInk = Color(0xFF1E293B);
@@ -13,16 +12,12 @@ class SleeplyColors {
   static const Color hairline = Color(0xFFE4E7EC);
 
   static const Color primary = Color(0xFFFF7043);
-  static const Color primaryHover = Color(0xFFF05A2B);
   static const Color accentYellow = Color(0xFFFFC815);
-  static const Color accentYellowHover = Color(0xFFF2B800);
   static const Color accentBlue = Color(0xFF3CB4E7);
   static const Color accentPurple = Color(0xFF7C6AE6);
   static const Color deepPurple = Color(0xFF5B48C4);
 
   static const Color catGreen = Color(0xFF22C55E);
-  static const Color catMint = Color(0xFF4ADE80);
-  static const Color catMagenta = Color(0xFFEC4899);
 
   static const Color nightBg = Color(0xFF121212);
   static const Color nightSurface = Color(0xFF1C1C1E);

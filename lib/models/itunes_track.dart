@@ -42,8 +42,6 @@ class ItunesTrack {
   /// WavSynthesizer tanpa memerlukan jaringan internet.
   final bool isOffline;
 
-  bool get isBuiltIn => isOffline;
-
   String get durationLabel {
     if (durationSeconds <= 0) return 'Durasi tidak diketahui';
     final minutes = durationSeconds ~/ 60;
@@ -65,76 +63,6 @@ class ItunesTrack {
           return genre[0].toUpperCase() + genre.substring(1);
       }
     }).join(' · ');
-  }
-
-  ItunesTrack copyWith({
-    String? artworkUrl100,
-    String? previewUrl,
-    int? durationSeconds,
-    String? licenseUrl,
-    String? trackPageUrl,
-    String? licenseName,
-    List<String>? genres,
-    String? speed,
-    bool? isOffline,
-  }) {
-    return ItunesTrack(
-      id: id,
-      title: title,
-      artist: artist,
-      query: query,
-      coverColorHex: coverColorHex,
-      artworkUrl100: artworkUrl100 ?? this.artworkUrl100,
-      previewUrl: previewUrl ?? this.previewUrl,
-      durationSeconds: durationSeconds ?? this.durationSeconds,
-      licenseUrl: licenseUrl ?? this.licenseUrl,
-      trackPageUrl: trackPageUrl ?? this.trackPageUrl,
-      licenseName: licenseName ?? this.licenseName,
-      genres: genres ?? this.genres,
-      speed: speed ?? this.speed,
-      isOffline: isOffline ?? this.isOffline,
-    );
-  }
-
-  Map<String, dynamic> toJson() {
-    return {
-      'id': id,
-      'title': title,
-      'artist': artist,
-      'query': query,
-      'coverColorHex': coverColorHex,
-      'artworkUrl100': artworkUrl100,
-      'previewUrl': previewUrl,
-      'durationSeconds': durationSeconds,
-      'licenseUrl': licenseUrl,
-      'trackPageUrl': trackPageUrl,
-      'licenseName': licenseName,
-      'genres': genres,
-      'speed': speed,
-      'isOffline': isOffline,
-    };
-  }
-
-  factory ItunesTrack.fromJson(Map<String, dynamic> json) {
-    return ItunesTrack(
-      id: (json['id'] as String?) ?? '',
-      title: (json['title'] as String?) ?? '',
-      artist: (json['artist'] as String?) ?? '',
-      query: (json['query'] as String?) ?? '',
-      coverColorHex: (json['coverColorHex'] as num?)?.toInt() ?? 0xFFFF7043,
-      artworkUrl100: json['artworkUrl100'] as String?,
-      previewUrl: json['previewUrl'] as String?,
-      durationSeconds: (json['durationSeconds'] as num?)?.toInt() ?? 0,
-      licenseUrl: json['licenseUrl'] as String?,
-      trackPageUrl: json['trackPageUrl'] as String?,
-      licenseName: json['licenseName'] as String?,
-      genres: (json['genres'] as List<dynamic>?)
-              ?.map((value) => value.toString())
-              .toList() ??
-          const [],
-      speed: (json['speed'] as String?) ?? '',
-      isOffline: (json['isOffline'] as bool?) ?? false,
-    );
   }
 
   /// Dipakai untuk jadwal lama yang masih menyimpan ID iTunes.

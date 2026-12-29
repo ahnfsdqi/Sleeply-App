@@ -10,7 +10,6 @@ import '../models/itunes_track.dart';
 import '../models/sleep_record.dart';
 import '../models/sleep_schedule.dart';
 import '../models/user_profile.dart';
-import '../utils/date_formatters.dart';
 
 class LocalCacheService {
   LocalCacheService(this._prefs);
@@ -288,12 +287,6 @@ class LocalCacheService {
     return ItunesTrack.defaultCatalog();
   }
 
-  Future<void> saveItunesCatalog(List<ItunesTrack> catalog) async {
-    // URL streaming dan katalog Jamendo tidak disimpan
-    // untuk penggunaan offline.
-    await _prefs.remove(_kItunesCatalog);
-  }
-
   /// Menghapus katalog iTunes lama saat migrasi ke Jamendo.
   /// Katalog Jamendo dimuat langsung dari API.
   Future<void> clearLegacyItunesCatalog() async {
@@ -326,80 +319,5 @@ class LocalCacheService {
     } else {
       await _prefs.setString(_kActiveSession, jsonEncode(session.toJson()));
     }
-  }
-
-  // ============================================================
-  // SEED SLEEP HISTORY
-  // ============================================================
-
-  static List<SleepRecord> generateSeedHistory() {
-    const baseDurations = [
-      7 + 40 / 60,
-      8.0,
-      6 + 40 / 60,
-      8.25,
-      7.5,
-      8.5,
-      7 + 40 / 60,
-      6.5,
-      7.8,
-      8.1,
-      7.0,
-      7.6,
-      8.3,
-      6.9,
-      7.4,
-      8.0,
-      7.2,
-      7.9,
-      6.8,
-      8.4,
-      7.5,
-      7.1,
-    ];
-
-    const bedtimes = [
-      '22:30',
-      '22:15',
-      '23:00',
-      '22:00',
-      '22:40',
-      '22:30',
-      '22:45',
-    ];
-
-    final now = DateTime.now();
-    final records = <SleepRecord>[];
-
-    for (var i = 0; i < baseDurations.length; i++) {
-      final date = now.subtract(Duration(days: i + 1));
-
-      final dur = baseDurations[i];
-      final totalMins = (dur * 60).round();
-      final bed = bedtimes[i % bedtimes.length];
-
-      final parts = bed.split(':').map(int.parse).toList();
-
-      final wakeTotal = (parts[0] * 60 + parts[1] + totalMins) % (24 * 60);
-
-      final wh = (wakeTotal ~/ 60).toString().padLeft(2, '0');
-
-      final wm = (wakeTotal % 60).toString().padLeft(2, '0');
-
-      records.add(
-        SleepRecord(
-          id: 'hist-${i + 1}',
-          timestamp: date.millisecondsSinceEpoch,
-          dateLabel: DateFormatters.formatRecordDateLabel(date),
-          shortDay: DateFormatters.shortWeekday(date),
-          bedtime: bed,
-          waketime: '$wh:$wm',
-          durationHours: double.parse(dur.toStringAsFixed(4)),
-          durationLabel: DateFormatters.formatDurationLabel(totalMins),
-        ),
-      );
-    }
-
-    return records;
   }
 }

@@ -87,28 +87,4 @@ class SleepSchedule {
     );
   }
 
-  static List<SleepSchedule> defaults() {
-    return const [
-      SleepSchedule(
-        id: 'sch-1',
-        label: 'Jadwal Kuliah',
-        bedtime: '22:30',
-        waketime: '05:30',
-        days: ['Sen', 'Sel', 'Rab', 'Kam', 'Jum'],
-        sleepMusicId: 'itn-1',
-        wakeMusicId: 'alarm-1',
-        active: true,
-      ),
-      SleepSchedule(
-        id: 'sch-2',
-        label: 'Akhir Pekan',
-        bedtime: '23:30',
-        waketime: '07:00',
-        days: ['Sab', 'Min'],
-        sleepMusicId: 'itn-5',
-        wakeMusicId: 'alarm-2',
-        active: false,
-      ),
-    ];
-  }
 }

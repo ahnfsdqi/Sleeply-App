@@ -32,7 +32,6 @@ class HistoryProvider extends ChangeNotifier {
   String? get errorMessage => _errorMessage;
   HistoryViewMode get viewMode => _viewMode;
   HistoryFilter get filter => _filter;
-  String get searchQuery => _searchQuery;
 
   Future<void> loadInitial(String uid) async {
     _isLoading = true;
@@ -86,12 +85,6 @@ class HistoryProvider extends ChangeNotifier {
   Future<void> addRecord(String uid, SleepRecord record) async {
     await _firestoreService.addHistoryRecord(uid, record);
     _records.insert(0, record);
-    notifyListeners();
-  }
-
-  Future<void> deleteRecord(String uid, String recordId) async {
-    await _firestoreService.deleteHistoryRecord(uid, recordId);
-    _records.removeWhere((r) => r.id == recordId);
     notifyListeners();
   }
 

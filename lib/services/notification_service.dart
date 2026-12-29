@@ -16,7 +16,6 @@ class NotificationService {
   bool _initialized = false;
   bool _notificationsAllowed = false;
 
-  static const int _testNotificationId = 1000;
   static const int _legacyReminderNotifId = 1001;
   static const int _legacyWakeAlarmNotifId = 1002;
   static const int _snoozeAlarmNotifId = 1003;
@@ -31,9 +30,6 @@ class NotificationService {
     return _plugin.resolvePlatformSpecificImplementation<
         AndroidFlutterLocalNotificationsPlugin>();
   }
-
-  bool get isInitialized => _initialized;
-  bool get hasNotificationPermission => _notificationsAllowed;
 
   // ============================================================
   // INITIALIZATION & PERMISSIONS
@@ -193,52 +189,8 @@ class NotificationService {
   }
 
   // ============================================================
-  // REAL SYSTEM NOTIFICATION TEST
-  // ============================================================
-
-  /// Menampilkan notifikasi Android sungguhan, bukan dialog/banner Flutter.
-  /// Fungsi ini dipanggil dari tombol lonceng pada halaman utama.
-  Future<bool> showBedtimeReminderNow(int reminderMinutes) async {
-    await initialize();
-
-    try {
-      var allowed = await areNotificationsEnabled();
-      if (!allowed) {
-        allowed = await requestNotificationPermission();
-      }
-      if (!allowed) return false;
-
-      await _plugin.show(
-        id: _testNotificationId,
-        title: 'Tes Notifikasi Sleeply',
-        body:
-            'Notifikasi sistem aktif. Pengingat tidur akan muncul '
-            '$reminderMinutes menit sebelum jadwal tidur.',
-        notificationDetails: _details(),
-        payload: 'sleeply.test.notification',
-      );
-      return true;
-    } catch (e, stackTrace) {
-      debugPrint('Gagal menampilkan notifikasi uji: $e');
-      debugPrintStack(stackTrace: stackTrace);
-      return false;
-    }
-  }
-
-  // ============================================================
   // SCHEDULE NOTIFICATIONS
   // ============================================================
-
-  /// Kompatibilitas dengan pemanggilan lama yang hanya mengirim satu jadwal.
-  Future<bool> syncScheduleNotifications({
-    required SleepSchedule? activeSchedule,
-    required AppSettings settings,
-  }) {
-    return syncSchedulesNotifications(
-      schedules: activeSchedule == null ? const [] : [activeSchedule],
-      settings: settings,
-    );
-  }
 
   /// Menjadwalkan pengingat untuk seluruh jadwal aktif dan hari yang dipilih.
   /// Notifikasi disimpan oleh Android sehingga tetap dapat muncul saat aplikasi

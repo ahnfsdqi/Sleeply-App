@@ -165,26 +165,4 @@ class FirestoreService {
     }
   }
 
-  Future<void> updateHistoryRecord(String uid, SleepRecord record) async {
-    final current = _cache.getHistory();
-    final idx = current.indexWhere((r) => r.id == record.id);
-    if (idx >= 0) {
-      current[idx] = record;
-    }
-    await _cache.saveHistory(current);
-
-    if (FirebaseBootstrap.isAvailable) {
-      await _historyCol(uid).doc(record.id).set(record.toJson());
-    }
-  }
-
-  Future<void> deleteHistoryRecord(String uid, String recordId) async {
-    final current =
-        _cache.getHistory().where((r) => r.id != recordId).toList();
-    await _cache.saveHistory(current);
-
-    if (FirebaseBootstrap.isAvailable) {
-      await _historyCol(uid).doc(recordId).delete();
-    }
-  }
 }

@@ -8,8 +8,6 @@ class AppSettings {
     this.repeatCount = '3',
     this.sleepGoal = 8.0,
     this.themeMode = 'light',
-    this.lockWallpaperIndex = 0,
-    this.customLockWallpaperPath,
     this.defaultSleepMusicId = 'itn-1',
     this.defaultWakeAlarmId = 'alarm-1',
   });
@@ -22,8 +20,6 @@ class AppSettings {
   final String repeatCount;
   final double sleepGoal;
   final String themeMode;
-  final int lockWallpaperIndex;
-  final String? customLockWallpaperPath;
   final String defaultSleepMusicId;
   final String defaultWakeAlarmId;
 
@@ -49,9 +45,6 @@ class AppSettings {
     String? repeatCount,
     double? sleepGoal,
     String? themeMode,
-    int? lockWallpaperIndex,
-    String? customLockWallpaperPath,
-    bool clearCustomWallpaper = false,
     String? defaultSleepMusicId,
     String? defaultWakeAlarmId,
   }) {
@@ -64,10 +57,6 @@ class AppSettings {
       repeatCount: repeatCount ?? this.repeatCount,
       sleepGoal: sleepGoal ?? this.sleepGoal,
       themeMode: themeMode ?? this.themeMode,
-      lockWallpaperIndex: lockWallpaperIndex ?? this.lockWallpaperIndex,
-      customLockWallpaperPath: clearCustomWallpaper
-          ? null
-          : (customLockWallpaperPath ?? this.customLockWallpaperPath),
       defaultSleepMusicId: defaultSleepMusicId ?? this.defaultSleepMusicId,
       defaultWakeAlarmId: defaultWakeAlarmId ?? this.defaultWakeAlarmId,
     );
@@ -83,8 +72,6 @@ class AppSettings {
       'repeatCount': repeatCount,
       'sleepGoal': sleepGoal,
       'themeMode': themeMode,
-      'lockWallpaperIndex': lockWallpaperIndex,
-      'customLockWallpaperPath': customLockWallpaperPath,
       'defaultSleepMusicId': defaultSleepMusicId,
       'defaultWakeAlarmId': defaultWakeAlarmId,
     };
@@ -104,8 +91,6 @@ class AppSettings {
       repeatCount: (json['repeatCount'] as String?) ?? '3',
       sleepGoal: clampedGoal,
       themeMode: (json['themeMode'] as String?) ?? 'light',
-      lockWallpaperIndex: (json['lockWallpaperIndex'] as num?)?.toInt() ?? 0,
-      customLockWallpaperPath: json['customLockWallpaperPath'] as String?,
       defaultSleepMusicId: (json['defaultSleepMusicId'] as String?) ?? 'itn-1',
       defaultWakeAlarmId: (json['defaultWakeAlarmId'] as String?) ?? 'alarm-1',
     );

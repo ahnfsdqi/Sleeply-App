@@ -7,10 +7,6 @@ class WavSynthesizer {
 
   static const int sampleRate = 22050;
 
-  static Uint8List buildOfflineRelaxationWav() {
-    return _encodePcm16Wav(_buildGenericRelaxationSamples());
-  }
-
   /// WAV offline khusus untuk lima lagu bawaan Sleeply. Setiap ID memiliki
   /// karakter suara berbeda agar pratinjau di Web/Android terasa nyata.
   static Uint8List buildOfflineTrackWav(String trackId) {
