@@ -24,15 +24,15 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 
   static const List<_OnboardingSlide> _slides = [
     _OnboardingSlide(
-      badge: 'Langkah 1 dari 3 - Penjadwalan & iTunes Music',
+      badge: 'Langkah 1 dari 3 - Penjadwalan & Jamendo Music',
       badgeBg: Color(0xFFF3E8FF),
       badgeFg: SleeplyColors.purplePillFg,
       visualBg: SleeplyColors.accentPurple,
       icon: LucideIcons.moonStar,
       iconColor: Colors.white,
-      title: 'Tidur Teratur & iTunes Music',
+      title: 'Tidur Teratur & Jamendo Music',
       desc:
-          'Atur jadwal tidur harian dan pilih musik pengantar tidur maupun bangun tidur dari katalog iTunes Search API lengkap dengan pratinjau audio langsung.',
+          'Atur jadwal tidur harian dan pilih musik pengantar tidur maupun bangun tidur dari katalog Jamendo API lengkap dengan pratinjau audio langsung.',
     ),
     _OnboardingSlide(
       badge: 'Langkah 2 dari 3 - Keamanan Android',

@@ -37,6 +37,13 @@ class ItunesService {
   static const String _apiPath = '/v3.0/tracks/';
   static const String _trackPrefix = 'jamendo-';
 
+  /// Katalog offline bawaan yang selalu tersedia di Web maupun Android.
+  static List<ItunesTrack> get builtInOfflineTracks =>
+      List.unmodifiable(ItunesTrack.builtInOfflineTracks);
+
+  List<ItunesTrack> _offlineFallbackTracks() =>
+      List<ItunesTrack>.from(ItunesTrack.builtInOfflineTracks);
+
   Uri _buildUri(Map<String, String> parameters) {
     if (_clientId.trim().isEmpty) {
       throw Exception('Client ID Jamendo belum dikonfigurasi.');
@@ -85,7 +92,12 @@ class ItunesService {
   /// Hasil hanya disimpan di memori aplikasi. URL audio tidak disimpan
   /// ke SharedPreferences dan tidak diunduh untuk penggunaan offline.
   Future<List<ItunesTrack>> searchSongs(String query) async {
-    await _clearLegacyCacheOnce();
+    try {
+      await _clearLegacyCacheOnce();
+    } catch (_) {
+      // Cache lama tidak menghalangi pemutaran katalog offline.
+    }
+
     final trimmed = query.trim();
     final parameters = <String, String>{
       'limit': '30',
@@ -104,57 +116,90 @@ class ItunesService {
       parameters['search'] = trimmed;
     }
 
-    var body = await _request(parameters);
-    var rawResults = _readResults(body);
-    var tracks = _parseAndFilter(rawResults, query: trimmed);
+    try {
+      var body = await _request(parameters);
+      var rawResults = _readResults(body);
+      var tracks = _parseAndFilter(rawResults, query: trimmed);
 
-    // Fallback pencarian: apabila kombinasi search dan fuzzytags terlalu
-    // ketat, ulangi pencarian berdasarkan kata pengguna dengan filter
-    // instrumental, tempo, durasi, dan metadata lisensi tetap diterapkan.
-    if (tracks.isEmpty && trimmed.isNotEmpty) {
-      body = await _request({
-        'limit': '30',
-        'search': trimmed,
-        'vocalinstrumental': 'instrumental',
-        'speed': 'low medium',
-        'durationbetween': '120_300',
-        'audioformat': 'mp32',
-        'include': 'licenses musicinfo',
-        'imagesize': '100',
-      });
-      rawResults = _readResults(body);
-      tracks = _parseAndFilter(rawResults, query: trimmed, requireStyleTag: true);
+      // Fallback pencarian: apabila kombinasi search dan fuzzytags terlalu
+      // ketat, ulangi pencarian berdasarkan kata pengguna dengan filter
+      // instrumental, tempo, durasi, dan metadata lisensi tetap diterapkan.
+      if (tracks.isEmpty && trimmed.isNotEmpty) {
+        body = await _request({
+          'limit': '30',
+          'search': trimmed,
+          'vocalinstrumental': 'instrumental',
+          'speed': 'low medium',
+          'durationbetween': '120_300',
+          'audioformat': 'mp32',
+          'include': 'licenses musicinfo',
+          'imagesize': '100',
+        });
+        rawResults = _readResults(body);
+        tracks = _parseAndFilter(
+          rawResults,
+          query: trimmed,
+          requireStyleTag: true,
+        );
+      }
+
+      if (tracks.isEmpty) {
+        return _offlineFallbackTracks();
+      }
+
+      tracks.sort((a, b) => _styleScore(b).compareTo(_styleScore(a)));
+      return tracks;
+    } catch (_) {
+      // Termasuk kegagalan jaringan, timeout, CORS di Web, atau respons kosong.
+      // Pengguna tetap mendapatkan lima musik tidur offline bawaan Sleeply.
+      return _offlineFallbackTracks();
     }
-
-    tracks.sort((a, b) => _styleScore(b).compareTo(_styleScore(a)));
-    return tracks;
   }
 
   /// Mengambil kembali satu lagu berdasarkan ID Jamendo yang tersimpan
   /// di jadwal. Audio tetap diambil ulang dari server, bukan cache lokal.
   Future<ItunesTrack?> getTrackById(String trackId) async {
-    await _clearLegacyCacheOnce();
+    final builtIn = ItunesTrack.findBuiltInById(trackId);
+    if (builtIn != null) return builtIn;
+
+    try {
+      await _clearLegacyCacheOnce();
+    } catch (_) {
+      return null;
+    }
     if (!trackId.startsWith(_trackPrefix)) return null;
 
     final rawId = trackId.substring(_trackPrefix.length);
     if (rawId.isEmpty || int.tryParse(rawId) == null) return null;
 
-    final body = await _request({
-      'id': rawId,
-      'limit': '1',
-      'audioformat': 'mp32',
-      'include': 'licenses musicinfo',
-      'imagesize': '100',
-    });
+    try {
+      final body = await _request({
+        'id': rawId,
+        'limit': '1',
+        'audioformat': 'mp32',
+        'include': 'licenses musicinfo',
+        'imagesize': '100',
+      });
 
-    final results = _readResults(body);
-    if (results.isEmpty) return null;
-    return _trackFromJson(results.first, query: 'lofi sleep instrumental beats');
+      final results = _readResults(body);
+      if (results.isEmpty) return null;
+      return _trackFromJson(
+        results.first,
+        query: 'lofi sleep instrumental beats',
+      );
+    } catch (_) {
+      return null;
+    }
   }
 
   /// Mengisi URL streaming untuk lagu yang sudah tersimpan di jadwal.
-  /// ID iTunes lama akan diarahkan ke rekomendasi lo-fi Jamendo.
+  /// ID lama akan diarahkan ke musik offline bawaan atau rekomendasi Jamendo.
   Future<ItunesTrack> enrichTrack(ItunesTrack track) async {
+    if (track.isOffline) return track;
+
+    final builtIn = ItunesTrack.findBuiltInById(track.id);
+    if (builtIn != null) return builtIn;
+
     final currentUrl = track.previewUrl?.trim();
     if (currentUrl != null && currentUrl.isNotEmpty) return track;
 

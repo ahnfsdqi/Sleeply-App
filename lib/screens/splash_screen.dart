@@ -6,6 +6,7 @@ import '../providers/report_provider.dart';
 import '../providers/schedule_provider.dart';
 import '../providers/settings_provider.dart';
 import '../providers/sleep_session_provider.dart';
+import '../services/device_admin_service.dart';
 import '../theme/sleeply_decorations.dart';
 import '../theme/sleeply_theme.dart';
 import '../widgets/sleeply_mascot.dart';
@@ -16,11 +17,13 @@ class SplashScreen extends StatefulWidget {
     required this.onAuthenticated,
     required this.onUnauthenticated,
     required this.onRecoverSleepLock,
+    this.hasPendingNativeSleepLock,
   });
 
   final VoidCallback onAuthenticated;
   final VoidCallback onUnauthenticated;
-  final VoidCallback onRecoverSleepLock;
+  final void Function(bool nativeTriggered) onRecoverSleepLock;
+  final bool Function()? hasPendingNativeSleepLock;
 
   @override
   State<SplashScreen> createState() => _SplashScreenState();
@@ -72,10 +75,18 @@ class _SplashScreenState extends State<SplashScreen> {
       return;
     }
 
-    // BB-07: Pemulihan sesi Sleep Lock aktif dari penyimpanan lokal.
+    // BB-07: Pemulihan sesi Sleep Lock aktif dari penyimpanan lokal atau
+    // trigger alarm tidur native Android (aplikasi dibuka dari keadaan mati).
     final savedSession = session.getSavedSessionForRecovery();
-    if (savedSession != null && savedSession.active) {
-      widget.onRecoverSleepLock();
+    final deviceAdmin = context.read<DeviceAdminService>();
+    final consumedTrigger = await deviceAdmin.consumeSleepLockTrigger();
+    final stashedTrigger = consumedTrigger ??
+        await deviceAdmin.takeStashedSleepLockTrigger();
+    final nativeTriggered =
+        stashedTrigger != null ||
+        (widget.hasPendingNativeSleepLock?.call() ?? false);
+    if ((savedSession != null && savedSession.active) || nativeTriggered) {
+      widget.onRecoverSleepLock(nativeTriggered);
     } else {
       widget.onAuthenticated();
     }
@@ -115,7 +126,7 @@ class _SplashScreenState extends State<SplashScreen> {
                   ),
                   const SizedBox(height: 6),
                   const Text(
-                    'Pengatur Jadwal Tidur, iTunes Music & Pengunci Layar Otomatis',
+                    'Pengatur Jadwal Tidur, Jamendo Music & Pengunci Layar Otomatis',
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       color: SleeplyColors.ink,

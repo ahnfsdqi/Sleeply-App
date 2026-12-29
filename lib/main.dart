@@ -31,9 +31,20 @@ Future<void> main() async {
   final itunesService = ItunesService(localCache);
   final audioService = SleepAudioService(itunesService);
   final deviceAdminService = DeviceAdminService();
-  await deviceAdminService.setSleepLockActive(
-    localCache.getActiveSession()?.active ?? false,
-  );
+  final hasSavedActiveSession =
+      localCache.getActiveSession()?.active ?? false;
+  if (hasSavedActiveSession) {
+    await deviceAdminService.setSleepLockActive(true);
+  } else {
+    // Jangan hapus status native bila aplikasi dibuka oleh alarm tidur:
+    // receiver sudah menandai sleep_lock_active dan memulai penjaga layar.
+    final pendingTrigger = await deviceAdminService.consumeSleepLockTrigger();
+    if (pendingTrigger != null) {
+      deviceAdminService.stashSleepLockTrigger(pendingTrigger);
+    } else {
+      await deviceAdminService.setSleepLockActive(false);
+    }
+  }
 
   runApp(
     MultiProvider(
@@ -54,6 +65,7 @@ Future<void> main() async {
             itunesService,
             notificationService,
             localCache,
+            deviceAdminService: deviceAdminService,
           ),
         ),
         ChangeNotifierProvider<HistoryProvider>(

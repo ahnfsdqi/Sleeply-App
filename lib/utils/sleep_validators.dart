@@ -1,5 +1,6 @@
 import '../models/sleep_record.dart';
 import '../models/sleep_schedule.dart';
+import 'date_formatters.dart';
 
 class SleepValidators {
   SleepValidators._();
@@ -178,14 +179,18 @@ class ReportSummary {
       );
     }
 
+    // Sesi pada tanggal efektif yang sama digabung menjadi satu hari target
+    // agar jumlah hari dan grafik tidak terduplikasi.
+    final dailyRecords = groupSleepRecordsByDate(records);
+
     var total = 0.0;
     var hitDays = 0;
-    var longest = records.first;
-    var shortest = records.first;
+    var longest = dailyRecords.first;
+    var shortest = dailyRecords.first;
 
-    for (final r in records) {
+    for (final r in dailyRecords) {
       total += r.durationHours;
-      if (!r.cancelled && r.durationHours >= goalHours) {
+      if (!r.cancelled && r.targetEligibleHours >= goalHours) {
         hitDays++;
       }
       if (r.durationHours > longest.durationHours) {
@@ -197,12 +202,76 @@ class ReportSummary {
     }
 
     return ReportSummary(
-      averageHours: total / records.length,
+      averageHours: total / dailyRecords.length,
       totalHours: total,
       targetDays: hitDays,
-      totalDays: records.length,
+      totalDays: dailyRecords.length,
       longestRecord: longest,
       shortestRecord: shortest,
     );
   }
+}
+
+/// Menggabungkan beberapa catatan tidur pada tanggal efektif yang sama
+/// (cutoff 04:00) menjadi satu catatan harian dengan total durasi gabungan.
+/// Hasil selalu diurutkan kronologis lama -> baru.
+List<SleepRecord> groupSleepRecordsByDate(Iterable<SleepRecord> records) {
+  final groups = <int, List<SleepRecord>>{};
+  for (final record in records) {
+    final effectiveDate = DateFormatters.startOfDay(
+      SleepValidators.getEffectiveSleepDate(
+        DateTime.fromMillisecondsSinceEpoch(record.timestamp),
+      ),
+    );
+    groups.putIfAbsent(
+      effectiveDate.millisecondsSinceEpoch,
+      () => <SleepRecord>[],
+    ).add(record);
+  }
+
+  final merged = <SleepRecord>[];
+  for (final entry in groups.entries) {
+    final dateMs = entry.key;
+    final items = entry.value
+      ..sort((a, b) => a.timestamp.compareTo(b.timestamp));
+
+    if (items.length == 1) {
+      merged.add(items.first);
+      continue;
+    }
+
+    final date = DateTime.fromMillisecondsSinceEpoch(dateMs);
+    final first = items.first;
+    final last = items.last;
+    final totalHours = items.fold<double>(
+      0.0,
+      (sum, item) => sum + item.durationHours,
+    );
+    final nonCancelled = items.where((item) => !item.cancelled);
+    final targetHours = nonCancelled.fold<double>(
+      0.0,
+      (sum, item) => sum + item.targetEligibleHours,
+    );
+    final allCancelled = nonCancelled.isEmpty;
+
+    merged.add(
+      SleepRecord(
+        id: items.map((item) => item.id).join('+'),
+        timestamp: first.timestamp,
+        dateLabel: DateFormatters.formatRecordDateLabel(date),
+        shortDay: DateFormatters.shortWeekday(date),
+        bedtime: first.bedtime,
+        waketime: last.waketime,
+        durationHours: double.parse(totalHours.toStringAsFixed(4)),
+        durationLabel: DateFormatters.formatMinsToHM(
+          (totalHours * 60).round(),
+        ),
+        cancelled: allCancelled,
+        targetDurationHours: targetHours,
+      ),
+    );
+  }
+
+  merged.sort((a, b) => a.timestamp.compareTo(b.timestamp));
+  return merged;
 }

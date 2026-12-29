@@ -69,7 +69,9 @@ class _SleepMusicPickerDialogState extends State<_SleepMusicPickerDialog> {
     final schedule = context.read<ScheduleProvider>();
 
     try {
-      final resolvedTrack = await schedule.ensureTrackMetadata(track);
+      final resolvedTrack = track.isOffline
+          ? track
+          : await schedule.ensureTrackMetadata(track);
       if (!mounted) return;
 
       await audio.playItunesTrack(
@@ -88,6 +90,7 @@ class _SleepMusicPickerDialogState extends State<_SleepMusicPickerDialog> {
   }
 
   Future<void> _openTrackSource(ItunesTrack track) async {
+    if (track.isOffline) return;
     final source = track.trackPageUrl;
     if (source == null || source.isEmpty) return;
 
@@ -168,8 +171,9 @@ class _SleepMusicPickerDialogState extends State<_SleepMusicPickerDialog> {
               ),
               const SizedBox(height: 8),
               Text(
-                'Pilih instrumental beats dengan ritme lembut, melodi santai, '
-                'dan nuansa lo-fi. Ketuk lagu untuk memutar pratinjau.',
+                'Pilih instrumental beats dari Jamendo, atau musik tidur '
+                'offline bawaan Sleeply saat tidak ada internet. '
+                'Ketuk lagu untuk memutar pratinjau.',
                 style: Theme.of(context).textTheme.bodySmall
                     ?.copyWith(fontSize: 11.5),
               ),
@@ -217,8 +221,8 @@ class _SleepMusicPickerDialogState extends State<_SleepMusicPickerDialog> {
                         child: Padding(
                           padding: const EdgeInsets.all(18),
                           child: Text(
-                            'Belum ada lagu yang ditampilkan. Periksa koneksi '
-                            'internet atau coba kata kunci lain.',
+                            'Belum ada lagu yang ditampilkan. Coba kata kunci '
+                            'lain atau gunakan musik offline bawaan Sleeply.',
                             textAlign: TextAlign.center,
                             style: Theme.of(context).textTheme.bodySmall,
                           ),
@@ -290,7 +294,8 @@ class _SleepMusicPickerDialogState extends State<_SleepMusicPickerDialog> {
                                             ),
                                             const SizedBox(height: 3),
                                             Text(
-                                              '${track.durationLabel}  ·  ${track.genreLabel}',
+                                              '${track.durationLabel}  ·  ${track.genreLabel}'
+                                              '${track.isOffline ? '  ·  Offline' : ''}',
                                               maxLines: 1,
                                               overflow: TextOverflow.ellipsis,
                                               style: Theme.of(itemContext)
@@ -329,28 +334,44 @@ class _SleepMusicPickerDialogState extends State<_SleepMusicPickerDialog> {
                                 const SizedBox(height: 5),
                                 Align(
                                   alignment: Alignment.centerLeft,
-                                  child: InkWell(
-                                    onTap: () => _openTrackSource(track),
-                                    borderRadius: BorderRadius.circular(6),
-                                    child: Padding(
-                                      padding: const EdgeInsets.symmetric(
-                                        vertical: 3,
-                                      ),
-                                      child: Text(
-                                        'Music by ${track.artist} · Jamendo · ${track.licenseName ?? 'Creative Commons'}  |  Lihat sumber',
-                                        maxLines: 2,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: Theme.of(itemContext)
-                                            .textTheme
-                                            .bodySmall
-                                            ?.copyWith(
-                                              fontSize: 9.5,
-                                              decoration:
-                                                  TextDecoration.underline,
+                                  child: track.isOffline
+                                      ? Padding(
+                                          padding: const EdgeInsets.symmetric(
+                                            vertical: 3,
+                                          ),
+                                          child: Text(
+                                            'Musik offline bawaan Sleeply · Diputar lokal tanpa internet',
+                                            maxLines: 2,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: Theme.of(itemContext)
+                                                .textTheme
+                                                .bodySmall
+                                                ?.copyWith(fontSize: 9.5),
+                                          ),
+                                        )
+                                      : InkWell(
+                                          onTap: () => _openTrackSource(track),
+                                          borderRadius:
+                                              BorderRadius.circular(6),
+                                          child: Padding(
+                                            padding: const EdgeInsets.symmetric(
+                                              vertical: 3,
                                             ),
-                                      ),
-                                    ),
-                                  ),
+                                            child: Text(
+                                              'Music by ${track.artist} · Jamendo · ${track.licenseName ?? 'Creative Commons'}  |  Lihat sumber',
+                                              maxLines: 2,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: Theme.of(itemContext)
+                                                  .textTheme
+                                                  .bodySmall
+                                                  ?.copyWith(
+                                                    fontSize: 9.5,
+                                                    decoration:
+                                                        TextDecoration.underline,
+                                                  ),
+                                            ),
+                                          ),
+                                        ),
                                 ),
                               ],
                             ),

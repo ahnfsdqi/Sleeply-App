@@ -181,7 +181,8 @@ class ReportBarChart extends StatelessWidget {
         ),
         barGroups: List.generate(records.length, (idx) {
           final rec = records[idx];
-          final hit = !rec.cancelled && rec.durationHours >= sleepGoal;
+          final hit =
+              !rec.cancelled && rec.targetEligibleHours >= sleepGoal;
           final selected = idx == selectedIndex;
           final barColor = rec.cancelled
               ? SleeplyColors.primary

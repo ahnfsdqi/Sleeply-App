@@ -26,6 +26,8 @@ class MainActivity : FlutterActivity() {
 
     private var pendingAdminResult: MethodChannel.Result? = null
     private var pendingOverlayResult: MethodChannel.Result? = null
+    private var methodChannel: MethodChannel? = null
+    private var pendingSleepLockTrigger: HashMap<String, Any?>? = null
     private var sleepLockActive = false
     private var guardSuspended = false
     private var isActivityResumed = false
@@ -51,12 +53,69 @@ class MainActivity : FlutterActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         sleepLockActive = SleepLockGuardService.isSleepLockActive(this)
+        handleLaunchIntent(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleLaunchIntent(intent)
+    }
+
+    /**
+     * Mendeteksi intent yang membuka aplikasi dari alarm tidur/penjaga Sleep
+     * Lock, menyimpannya sebagai pending trigger untuk Flutter, lalu
+     * memberitahukan Flutter bila channel sudah siap.
+     */
+    private fun handleLaunchIntent(intent: Intent?) {
+        val target = intent ?: return
+        val action = target.action
+        val openFromAlarm = action == SleepLockGuardService.ACTION_SHOW_SLEEP_LOCK ||
+            target.getBooleanExtra(SleepLockAlarmScheduler.EXTRA_OPEN_SLEEP_LOCK, false)
+        if (!openFromAlarm) return
+
+        val trigger = hashMapOf<String, Any?>(
+            "source" to "native_alarm",
+            "scheduleId" to target.getStringExtra(
+                SleepLockAlarmScheduler.EXTRA_SCHEDULE_ID
+            ),
+            "title" to target.getStringExtra(
+                SleepLockAlarmScheduler.EXTRA_SCHEDULE_TITLE
+            ),
+            "triggeredAtMs" to System.currentTimeMillis()
+        )
+        pendingSleepLockTrigger = trigger
+
+        // Tandai intent sudah diproses agar recreation tidak memicu ulang.
+        target.action = Intent.ACTION_MAIN
+        target.removeExtra(SleepLockAlarmScheduler.EXTRA_OPEN_SLEEP_LOCK)
+
+        val channel = methodChannel
+        if (channel != null) {
+            channel.invokeMethod("sleepLockTriggered", trigger)
+        }
+    }
+
+    private fun readSchedulesArgument(call: io.flutter.plugin.common.MethodCall): List<Map<String, Any?>> {
+        val rawList = call.argument<List<*>>("schedules") ?: return emptyList()
+        return rawList.mapNotNull { item ->
+            val map = item as? Map<*, *> ?: return@mapNotNull null
+            val converted = HashMap<String, Any?>()
+            for ((key, value) in map) {
+                converted[key?.toString() ?: continue] = value
+            }
+            converted
+        }
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
-            .setMethodCallHandler { call, result ->
+        val channel = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            channelName
+        )
+        methodChannel = channel
+        channel.setMethodCallHandler { call, result ->
                 when (call.method) {
                     "isAdminActive" -> {
                         result.success(devicePolicyManager.isAdminActive(adminComponent))
@@ -104,6 +163,30 @@ class MainActivity : FlutterActivity() {
                     }
                     "requestOverlayPermission" -> {
                         requestOverlayPermission(result)
+                    }
+                    "syncSleepSchedules" -> {
+                        try {
+                            SleepLockAlarmScheduler.syncSchedules(
+                                this,
+                                readSchedulesArgument(call)
+                            )
+                            result.success(true)
+                        } catch (e: Exception) {
+                            result.error(
+                                "SYNC_ALARM_FAILED",
+                                e.message ?: "Gagal menyinkronkan alarm tidur",
+                                null
+                            )
+                        }
+                    }
+                    "consumeSleepLockTrigger" -> {
+                        val trigger = pendingSleepLockTrigger
+                        pendingSleepLockTrigger = null
+                        result.success(trigger)
+                    }
+                    "clearPendingSleepLockTrigger" -> {
+                        pendingSleepLockTrigger = null
+                        result.success(true)
                     }
                     else -> result.notImplemented()
                 }
@@ -202,6 +285,8 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        methodChannel?.setMethodCallHandler(null)
+        methodChannel = null
         mainHandler.removeCallbacks(reassertLockRunnable)
         super.onDestroy()
     }

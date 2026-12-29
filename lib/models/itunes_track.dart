@@ -1,7 +1,7 @@
 /// Model musik Sleeply.
 ///
 /// Nama ItunesTrack dipertahankan sementara agar jadwal dan widget lama tetap
-/// kompatibel. Data lagu sekarang berasal dari Jamendo, bukan iTunes.
+/// kompatibel. Data lagu berasal dari Jamendo atau katalog offline bawaan.
 class ItunesTrack {
   const ItunesTrack({
     required this.id,
@@ -17,6 +17,7 @@ class ItunesTrack {
     this.licenseName,
     this.genres = const [],
     this.speed = '',
+    this.isOffline = false,
   });
 
   final String id;
@@ -36,6 +37,12 @@ class ItunesTrack {
   final String? licenseName;
   final List<String> genres;
   final String speed;
+
+  /// True untuk musik sintetis bawaan Sleeply yang diputar langsung dari
+  /// WavSynthesizer tanpa memerlukan jaringan internet.
+  final bool isOffline;
+
+  bool get isBuiltIn => isOffline;
 
   String get durationLabel {
     if (durationSeconds <= 0) return 'Durasi tidak diketahui';
@@ -69,6 +76,7 @@ class ItunesTrack {
     String? licenseName,
     List<String>? genres,
     String? speed,
+    bool? isOffline,
   }) {
     return ItunesTrack(
       id: id,
@@ -84,6 +92,7 @@ class ItunesTrack {
       licenseName: licenseName ?? this.licenseName,
       genres: genres ?? this.genres,
       speed: speed ?? this.speed,
+      isOffline: isOffline ?? this.isOffline,
     );
   }
 
@@ -102,6 +111,7 @@ class ItunesTrack {
       'licenseName': licenseName,
       'genres': genres,
       'speed': speed,
+      'isOffline': isOffline,
     };
   }
 
@@ -123,6 +133,7 @@ class ItunesTrack {
               .toList() ??
           const [],
       speed: (json['speed'] as String?) ?? '',
+      isOffline: (json['isOffline'] as bool?) ?? false,
     );
   }
 
@@ -138,6 +149,72 @@ class ItunesTrack {
     );
   }
 
-  /// Tidak lagi mengembalikan katalog lagu iTunes lama.
-  static List<ItunesTrack> defaultCatalog() => const [];
+  /// Lima lagu tidur offline bawaan Sleeply. Semua diputar lokal melalui
+  /// WavSynthesizer sehingga tetap berfungsi di Web dan Android tanpa internet.
+  static const List<ItunesTrack> builtInOfflineTracks = [
+    ItunesTrack(
+      id: 'itn-1',
+      title: 'Hujan Malam Tenang',
+      artist: 'Sleeply Offline',
+      query: 'hujan malam tenang rain ambient',
+      coverColorHex: 0xFF3CB4E7,
+      durationSeconds: 240,
+      licenseName: 'Musik Offline Sleeply',
+      genres: ['Rain', 'Ambient'],
+      isOffline: true,
+    ),
+    ItunesTrack(
+      id: 'itn-2',
+      title: 'Ombak Laut Lembut',
+      artist: 'Sleeply Offline',
+      query: 'ombak laut lembut ocean waves',
+      coverColorHex: 0xFF2DD4BF,
+      durationSeconds: 300,
+      licenseName: 'Musik Offline Sleeply',
+      genres: ['Ocean', 'Nature'],
+      isOffline: true,
+    ),
+    ItunesTrack(
+      id: 'itn-3',
+      title: 'Hutan Malam',
+      artist: 'Sleeply Offline',
+      query: 'hutan malam forest night crickets',
+      coverColorHex: 0xFF22C55E,
+      durationSeconds: 240,
+      licenseName: 'Musik Offline Sleeply',
+      genres: ['Nature', 'Forest'],
+      isOffline: true,
+    ),
+    ItunesTrack(
+      id: 'itn-4',
+      title: 'Lo-fi Sleep Beats Offline',
+      artist: 'Sleeply Offline',
+      query: 'lofi sleep beats offline',
+      coverColorHex: 0xFFA78BFA,
+      durationSeconds: 240,
+      licenseName: 'Musik Offline Sleeply',
+      genres: ['Lo-fi', 'Chillout'],
+      isOffline: true,
+    ),
+    ItunesTrack(
+      id: 'itn-5',
+      title: 'Nada Meditasi Hangat',
+      artist: 'Sleeply Offline',
+      query: 'nada meditasi hangat warm meditation',
+      coverColorHex: 0xFFF59E0B,
+      durationSeconds: 300,
+      licenseName: 'Musik Offline Sleeply',
+      genres: ['Meditation', 'Ambient'],
+      isOffline: true,
+    ),
+  ];
+
+  static ItunesTrack? findBuiltInById(String id) {
+    for (final track in builtInOfflineTracks) {
+      if (track.id == id) return track;
+    }
+    return null;
+  }
+
+  static List<ItunesTrack> defaultCatalog() => builtInOfflineTracks;
 }

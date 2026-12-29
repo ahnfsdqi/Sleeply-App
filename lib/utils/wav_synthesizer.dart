@@ -8,6 +8,29 @@ class WavSynthesizer {
   static const int sampleRate = 22050;
 
   static Uint8List buildOfflineRelaxationWav() {
+    return _encodePcm16Wav(_buildGenericRelaxationSamples());
+  }
+
+  /// WAV offline khusus untuk lima lagu bawaan Sleeply. Setiap ID memiliki
+  /// karakter suara berbeda agar pratinjau di Web/Android terasa nyata.
+  static Uint8List buildOfflineTrackWav(String trackId) {
+    switch (trackId) {
+      case 'itn-1':
+        return _encodePcm16Wav(_buildRainSamples());
+      case 'itn-2':
+        return _encodePcm16Wav(_buildOceanSamples());
+      case 'itn-3':
+        return _encodePcm16Wav(_buildForestSamples());
+      case 'itn-4':
+        return _encodePcm16Wav(_buildLofiSamples());
+      case 'itn-5':
+        return _encodePcm16Wav(_buildMeditationSamples());
+      default:
+        return _encodePcm16Wav(_buildGenericRelaxationSamples());
+    }
+  }
+
+  static Float64List _buildGenericRelaxationSamples() {
     const durationSec = 4.0;
     final sampleCount = (sampleRate * durationSec).round();
     final samples = Float64List(sampleCount);
@@ -22,7 +45,132 @@ class WavSynthesizer {
       }
       samples[i] = (sum / freqs.length) * 0.25 * env;
     }
-    return _encodePcm16Wav(samples);
+    return samples;
+  }
+
+  static Float64List _buildRainSamples() {
+    const durationSec = 4.0;
+    final sampleCount = (sampleRate * durationSec).round();
+    final samples = Float64List(sampleCount);
+    final rng = math.Random(101);
+    var filtered = 0.0;
+
+    for (var i = 0; i < sampleCount; i++) {
+      final t = i / sampleRate;
+      final noise = rng.nextDouble() * 2 - 1;
+      filtered = filtered * 0.94 + noise * 0.06;
+      final pad = 0.5 *
+          (math.sin(2 * math.pi * 174.61 * t) +
+              math.sin(2 * math.pi * 261.63 * t));
+      final swell = 0.72 + 0.28 * math.sin(2 * math.pi * 0.25 * t);
+      samples[i] = (noise * 0.11 + filtered * 0.48 + pad * 0.11) * swell;
+    }
+    return samples;
+  }
+
+  static Float64List _buildOceanSamples() {
+    const durationSec = 4.0;
+    final sampleCount = (sampleRate * durationSec).round();
+    final samples = Float64List(sampleCount);
+    final rng = math.Random(202);
+    var surf = 0.0;
+
+    for (var i = 0; i < sampleCount; i++) {
+      final t = i / sampleRate;
+      final noise = rng.nextDouble() * 2 - 1;
+      surf = surf * 0.985 + noise * 0.015;
+      final swell = 0.35 +
+          0.65 * (0.5 - 0.5 * math.cos(2 * math.pi * 0.25 * t));
+      final low = math.sin(2 * math.pi * 110.0 * t) * 0.09;
+      samples[i] = (surf * 1.9 + noise * 0.05 + low) * swell;
+    }
+    return samples;
+  }
+
+  static Float64List _buildForestSamples() {
+    const durationSec = 4.0;
+    final sampleCount = (sampleRate * durationSec).round();
+    final samples = Float64List(sampleCount);
+    final rng = math.Random(303);
+    var breeze = 0.0;
+
+    for (var i = 0; i < sampleCount; i++) {
+      final t = i / sampleRate;
+      final noise = rng.nextDouble() * 2 - 1;
+      breeze = breeze * 0.99 + noise * 0.01;
+      final phase = (t * 4.0) % 1.0;
+      final gate = phase < 0.45
+          ? math.sin(math.pi * (phase / 0.45))
+          : 0.0;
+      final chirp = math.sin(2 * math.pi * 4200.0 * t) *
+          (0.6 + 0.4 * math.sin(2 * math.pi * 38.0 * t));
+      final pad = 0.5 *
+          (math.sin(2 * math.pi * 130.81 * t) +
+              math.sin(2 * math.pi * 196.0 * t));
+      samples[i] = chirp * gate * 0.10 + pad * 0.14 + breeze * 0.32;
+    }
+    return samples;
+  }
+
+  static Float64List _buildLofiSamples() {
+    const durationSec = 4.0;
+    final sampleCount = (sampleRate * durationSec).round();
+    final samples = Float64List(sampleCount);
+    final rng = math.Random(404);
+    const kicks = [0.0, 1.0, 2.0, 3.0];
+    const snares = [0.5, 1.5, 2.5, 3.5];
+
+    for (var i = 0; i < sampleCount; i++) {
+      final t = i / sampleRate;
+      var value = 0.0;
+
+      for (final k in kicks) {
+        if (t >= k && t < k + 0.18) {
+          final dt = t - k;
+          final freq = 150.0 - 90.0 * (dt / 0.18);
+          value += 0.35 * math.sin(2 * math.pi * freq * dt) *
+              math.exp(-14 * dt);
+        }
+      }
+      for (final s in snares) {
+        if (t >= s && t < s + 0.12) {
+          final dt = t - s;
+          value += (rng.nextDouble() * 2 - 1) *
+              0.12 *
+              math.exp(-22 * dt);
+        }
+      }
+
+      final chord = (math.sin(2 * math.pi * 130.81 * t) +
+              0.7 * math.sin(2 * math.pi * 164.81 * t) +
+              0.6 * math.sin(2 * math.pi * 196.0 * t) +
+              0.5 * math.sin(2 * math.pi * 261.63 * t)) /
+          2.8;
+      final tremolo = 0.8 + 0.2 * math.sin(2 * math.pi * 2.0 * t);
+      samples[i] = value + chord * 0.24 * tremolo;
+    }
+    return samples;
+  }
+
+  static Float64List _buildMeditationSamples() {
+    const durationSec = 4.0;
+    final sampleCount = (sampleRate * durationSec).round();
+    final samples = Float64List(sampleCount);
+    const freqs = [174.61, 220.0, 261.63, 349.23];
+
+    for (var i = 0; i < sampleCount; i++) {
+      final t = i / sampleRate;
+      final swell = 0.75 + 0.25 * math.sin(2 * math.pi * 0.25 * t);
+      var sum = 0.0;
+      for (var f = 0; f < freqs.length; f++) {
+        final freq = freqs[f];
+        final beat = 1.0 + 0.0025 * (f + 1);
+        sum += math.sin(2 * math.pi * freq * t) +
+            0.35 * math.sin(2 * math.pi * freq * 2.0 * t) * beat;
+      }
+      samples[i] = (sum / freqs.length) * 0.16 * swell;
+    }
+    return samples;
   }
 
   static Uint8List buildAlarmToneWav(String synthType) {

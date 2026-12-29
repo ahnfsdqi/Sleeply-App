@@ -134,7 +134,7 @@ void showSleeplyReminderBanner(BuildContext context, int reminderMinutes) {
                         ),
                         const SizedBox(height: 5),
                         Text(
-                          'Waktu tidur segera dimulai! iTunes Music pilihanmu siap menemani dan layar akan terkunci otomatis.',
+                          'Waktu tidur segera dimulai! Jamendo Music pilihanmu siap menemani dan layar akan terkunci otomatis.',
                           style: Theme.of(ctx)
                               .textTheme
                               .bodySmall

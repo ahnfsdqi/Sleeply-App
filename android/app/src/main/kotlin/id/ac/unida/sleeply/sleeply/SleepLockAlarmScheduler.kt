@@ -1,0 +1,317 @@
+package id.ac.unida.sleeply.sleeply
+
+import android.app.AlarmManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.Calendar
+
+/**
+ * Menyimpan salinan jadwal tidur aktif di SharedPreferences dan menjadwalkan
+ * AlarmManager pada jam tidur masing-masing jadwal, sehingga Sleep Lock tetap
+ * terpicu walau aplikasi sedang ditutup atau berada di latar belakang.
+ */
+object SleepLockAlarmScheduler {
+    const val ACTION_BEDTIME_ALARM =
+        "id.ac.unida.sleeply.sleeply.action.BEDTIME_ALARM"
+    const val EXTRA_SCHEDULE_ID = "schedule_id"
+    const val EXTRA_SCHEDULE_TITLE = "schedule_title"
+    const val EXTRA_OPEN_SLEEP_LOCK = "open_sleep_lock"
+
+    private const val PREFS_NAME = "sleeply_alarm_schedules"
+    private const val KEY_SCHEDULES = "schedules_json"
+    private const val REQUEST_CODE_ALARM_BASE = 5100
+    private const val REQUEST_CODE_SHOW_BASE = 7100
+
+    data class ScheduleSpec(
+        val id: String,
+        val label: String,
+        val bedtime: String,
+        val days: List<String>,
+        val active: Boolean
+    )
+
+    fun syncSchedules(context: Context, rawSchedules: List<Map<String, Any?>>) {
+        val appContext = context.applicationContext
+        val specs = rawSchedules.mapNotNull { map ->
+            val id = (map["id"] as? String)?.trim().orEmpty()
+            val bedtime = (map["bedtime"] as? String)?.trim().orEmpty()
+            if (id.isEmpty() || bedtime.isEmpty()) return@mapNotNull null
+            val rawDays = map["days"] as? List<*> ?: emptyList<Any?>()
+            val days = rawDays.mapNotNull { item -> item?.toString() }
+            ScheduleSpec(
+                id = id,
+                label = (map["label"] as? String)?.trim().orEmpty()
+                    .ifEmpty { "Jadwal Tidur" },
+                bedtime = bedtime,
+                days = days,
+                active = (map["active"] as? Boolean) ?: false
+            )
+        }
+
+        val previous = readSchedules(appContext)
+        cancelAlarms(appContext, previous)
+        saveSchedules(appContext, specs)
+        scheduleAll(appContext, specs)
+    }
+
+    fun rescheduleAll(context: Context) {
+        val appContext = context.applicationContext
+        val specs = readSchedules(appContext)
+        cancelAlarms(appContext, specs)
+        scheduleAll(appContext, specs)
+    }
+
+    private fun saveSchedules(context: Context, specs: List<ScheduleSpec>) {
+        val array = JSONArray()
+        for (spec in specs) {
+            val item = JSONObject().apply {
+                put("id", spec.id)
+                put("label", spec.label)
+                put("bedtime", spec.bedtime)
+                put("days", JSONArray(spec.days))
+                put("active", spec.active)
+            }
+            array.put(item)
+        }
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_SCHEDULES, array.toString())
+            .apply()
+    }
+
+    private fun readSchedules(context: Context): List<ScheduleSpec> {
+        val raw = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_SCHEDULES, null)
+            ?: return emptyList()
+        if (raw.isBlank()) return emptyList()
+        return try {
+            val array = JSONArray(raw)
+            val result = mutableListOf<ScheduleSpec>()
+            for (index in 0 until array.length()) {
+                val item = array.optJSONObject(index) ?: continue
+                val id = item.optString("id").trim()
+                val bedtime = item.optString("bedtime").trim()
+                if (id.isEmpty() || bedtime.isEmpty()) continue
+                val daysArray = item.optJSONArray("days") ?: JSONArray()
+                val days = mutableListOf<String>()
+                for (dayIndex in 0 until daysArray.length()) {
+                    val value = daysArray.optString(dayIndex).trim()
+                    if (value.isNotEmpty()) days.add(value)
+                }
+                result.add(
+                    ScheduleSpec(
+                        id = id,
+                        label = item.optString("label", "Jadwal Tidur"),
+                        bedtime = bedtime,
+                        days = days,
+                        active = item.optBoolean("active", false)
+                    )
+                )
+            }
+            result
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun scheduleAll(context: Context, specs: List<ScheduleSpec>) {
+        val alarmManager =
+            context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+        val now = System.currentTimeMillis()
+        for (spec in specs) {
+            if (!spec.active) continue
+            val triggerAt = nextTriggerAt(spec, now) ?: continue
+            val operation = alarmPendingIntent(context, spec)
+            scheduleAlarm(alarmManager, context, spec, triggerAt, operation)
+        }
+    }
+
+    private fun scheduleAlarm(
+        alarmManager: AlarmManager,
+        context: Context,
+        spec: ScheduleSpec,
+        triggerAt: Long,
+        operation: PendingIntent
+    ) {
+        // Android 12+ membatasi alarm presisi bila izin SCHEDULE_EXACT_ALARM
+        // belum diberikan; pakai fallback inexact yang tetap membangunkan.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            !alarmManager.canScheduleExactAlarms()
+        ) {
+            scheduleInexact(alarmManager, triggerAt, operation)
+            return
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            try {
+                val showIntent = showSleepLockPendingIntent(context, spec)
+                alarmManager.setAlarmClock(
+                    AlarmManager.AlarmClockInfo(triggerAt, showIntent),
+                    operation
+                )
+                return
+            } catch (_: SecurityException) {
+                // Coba jalur exact/inexact di bawah.
+            } catch (_: Exception) {
+                // Coba jalur exact/inexact di bawah.
+            }
+        }
+
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                alarmManager.setExactAndAllowWhileIdle(
+                    AlarmManager.RTC_WAKEUP,
+                    triggerAt,
+                    operation
+                )
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT) {
+                alarmManager.setExact(
+                    AlarmManager.RTC_WAKEUP,
+                    triggerAt,
+                    operation
+                )
+            } else {
+                alarmManager.set(AlarmManager.RTC_WAKEUP, triggerAt, operation)
+            }
+        } catch (_: SecurityException) {
+            scheduleInexact(alarmManager, triggerAt, operation)
+        } catch (_: Exception) {
+            scheduleInexact(alarmManager, triggerAt, operation)
+        }
+    }
+
+    private fun scheduleInexact(
+        alarmManager: AlarmManager,
+        triggerAt: Long,
+        operation: PendingIntent
+    ) {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                alarmManager.setAndAllowWhileIdle(
+                    AlarmManager.RTC_WAKEUP,
+                    triggerAt,
+                    operation
+                )
+            } else {
+                alarmManager.set(AlarmManager.RTC_WAKEUP, triggerAt, operation)
+            }
+        } catch (_: Exception) {
+            // Abaikan bila OS menolak seluruh alarm.
+        }
+    }
+
+    private fun cancelAlarms(context: Context, specs: List<ScheduleSpec>) {
+        val alarmManager =
+            context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+        for (spec in specs) {
+            val operation = alarmPendingIntent(context, spec)
+            try {
+                alarmManager.cancel(operation)
+            } catch (_: Exception) {
+                // Abaikan.
+            }
+            operation.cancel()
+        }
+    }
+
+    private fun requestCodeFor(scheduleId: String): Int {
+        return (scheduleId.hashCode() and 0x7FFFFFF) % 100000
+    }
+
+    private fun pendingIntentFlags(): Int {
+        return PendingIntent.FLAG_UPDATE_CURRENT or
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                PendingIntent.FLAG_IMMUTABLE
+            } else {
+                0
+            }
+    }
+
+    private fun alarmPendingIntent(
+        context: Context,
+        spec: ScheduleSpec
+    ): PendingIntent {
+        val intent = Intent(context, SleepLockAlarmReceiver::class.java).apply {
+            action = ACTION_BEDTIME_ALARM
+            putExtra(EXTRA_SCHEDULE_ID, spec.id)
+            putExtra(EXTRA_SCHEDULE_TITLE, spec.label)
+        }
+        return PendingIntent.getBroadcast(
+            context,
+            REQUEST_CODE_ALARM_BASE + requestCodeFor(spec.id),
+            intent,
+            pendingIntentFlags()
+        )
+    }
+
+    private fun showSleepLockPendingIntent(
+        context: Context,
+        spec: ScheduleSpec
+    ): PendingIntent {
+        val intent = Intent(context, MainActivity::class.java).apply {
+            action = SleepLockGuardService.ACTION_SHOW_SLEEP_LOCK
+            addFlags(
+                Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                    Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or
+                    Intent.FLAG_ACTIVITY_NEW_TASK
+            )
+            putExtra(EXTRA_SCHEDULE_ID, spec.id)
+            putExtra(EXTRA_SCHEDULE_TITLE, spec.label)
+        }
+        return PendingIntent.getActivity(
+            context,
+            REQUEST_CODE_SHOW_BASE + requestCodeFor(spec.id),
+            intent,
+            pendingIntentFlags()
+        )
+    }
+
+    private fun nextTriggerAt(spec: ScheduleSpec, now: Long): Long? {
+        val parts = spec.bedtime.split(":")
+        if (parts.size != 2) return null
+        val hour = parts[0].trim().toIntOrNull() ?: return null
+        val minute = parts[1].trim().toIntOrNull() ?: return null
+        if (hour !in 0..23 || minute !in 0..59) return null
+
+        // Bila daftar hari kosong, perlakukan sebagai setiap hari.
+        val activeDays = if (spec.days.isEmpty()) {
+            listOf("Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min")
+        } else {
+            spec.days
+        }
+
+        for (offset in 0..7) {
+            val candidate = Calendar.getInstance().apply {
+                timeInMillis = now
+                add(Calendar.DAY_OF_YEAR, offset)
+                set(Calendar.HOUR_OF_DAY, hour)
+                set(Calendar.MINUTE, minute)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+            }
+            if (candidate.timeInMillis <= now + 1000L) continue
+            val dayLabel = dayLabel(candidate.get(Calendar.DAY_OF_WEEK))
+            if (activeDays.contains(dayLabel)) {
+                return candidate.timeInMillis
+            }
+        }
+        return null
+    }
+
+    private fun dayLabel(calendarDay: Int): String {
+        return when (calendarDay) {
+            Calendar.MONDAY -> "Sen"
+            Calendar.TUESDAY -> "Sel"
+            Calendar.WEDNESDAY -> "Rab"
+            Calendar.THURSDAY -> "Kam"
+            Calendar.FRIDAY -> "Jum"
+            Calendar.SATURDAY -> "Sab"
+            else -> "Min"
+        }
+    }
+}

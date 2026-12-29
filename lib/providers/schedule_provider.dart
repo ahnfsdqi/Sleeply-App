@@ -4,6 +4,7 @@ import '../models/app_settings.dart';
 import '../models/itunes_track.dart';
 import '../models/sleep_schedule.dart';
 import '../models/wake_alarm_tone.dart';
+import '../services/device_admin_service.dart';
 import '../services/firestore_service.dart';
 import '../services/itunes_service.dart';
 import '../services/local_cache_service.dart';
@@ -15,13 +16,16 @@ class ScheduleProvider extends ChangeNotifier {
     this._firestoreService,
     this._itunesService,
     this._notificationService,
-    this._cache,
-  ) : _catalog = List<ItunesTrack>.from(_cache.getItunesCatalog());
+    this._cache, {
+    DeviceAdminService? deviceAdminService,
+  })  : _deviceAdminService = deviceAdminService ?? DeviceAdminService(),
+        _catalog = List<ItunesTrack>.from(_cache.getItunesCatalog());
 
   final FirestoreService _firestoreService;
   final ItunesService _itunesService;
   final NotificationService _notificationService;
   final LocalCacheService _cache;
+  final DeviceAdminService _deviceAdminService;
 
   List<SleepSchedule> _schedules = [];
   List<ItunesTrack> _catalog;
@@ -91,6 +95,11 @@ class ScheduleProvider extends ChangeNotifier {
       }
     }
 
+    // Lima musik offline bawaan selalu dapat ditemukan meski katalog
+    // Jamendo belum dimuat atau aplikasi sedang tanpa internet.
+    final builtIn = ItunesTrack.findBuiltInById(id);
+    if (builtIn != null) return builtIn;
+
     // Jika ID berasal dari jadwal lama atau katalog masih kosong,
     // gunakan placeholder agar halaman tidak mengalami crash.
     return ItunesTrack.placeholder(id: id);
@@ -126,8 +135,7 @@ class ScheduleProvider extends ChangeNotifier {
       // Memuat jadwal pengguna dari Firestore.
       _schedules = await _firestoreService.fetchSchedules(uid);
 
-      // Memuat katalog lokal.
-      // Katalog Jamendo tetap dapat kosong sampai pencarian dilakukan.
+      // Memuat katalog lokal (selalu berisi lagu offline bawaan).
       _catalog = List<ItunesTrack>.from(_cache.getItunesCatalog());
 
       // Sinkronisasi notifikasi untuk semua jadwal aktif.
@@ -135,6 +143,7 @@ class ScheduleProvider extends ChangeNotifier {
         schedules: _schedules,
         settings: settings,
       );
+      await _syncNativeBedtimeAlarms();
     } catch (e) {
       _errorMessage = 'Gagal memuat jadwal tidur: $e';
     } finally {
@@ -208,6 +217,7 @@ class ScheduleProvider extends ChangeNotifier {
         schedules: _schedules,
         settings: settings,
       );
+      await _syncNativeBedtimeAlarms();
 
       notifyListeners();
 
@@ -262,6 +272,7 @@ class ScheduleProvider extends ChangeNotifier {
         schedules: _schedules,
         settings: settings,
       );
+      await _syncNativeBedtimeAlarms();
 
       notifyListeners();
 
@@ -290,6 +301,7 @@ class ScheduleProvider extends ChangeNotifier {
         schedules: _schedules,
         settings: settings,
       );
+      await _syncNativeBedtimeAlarms();
 
       notifyListeners();
     } catch (e) {
@@ -307,24 +319,21 @@ class ScheduleProvider extends ChangeNotifier {
   Future<void> searchItunesSongs(String query) async {
     final trimmed = query.trim();
 
-    if (trimmed.isEmpty) {
-      _searchResults = null;
-      _musicSearchError = null;
-
-      notifyListeners();
-      return;
-    }
-
     _isSearchingMusic = true;
     _musicSearchError = null;
 
     notifyListeners();
 
     try {
-      // Mencari musik instrumental melalui Jamendo.
-      final found = await _itunesService.searchSongs(trimmed);
+      // Mencari musik instrumental melalui Jamendo. Untuk query kosong,
+      // service memuat rekomendasi Jamendo dan otomatis jatuh ke katalog
+      // offline bawaan bila API gagal, terkena CORS, atau hasilnya kosong.
+      var found = await _itunesService.searchSongs(trimmed);
+      if (found.isEmpty) {
+        found = ItunesTrack.builtInOfflineTracks;
+      }
 
-      _searchResults = found;
+      _searchResults = List<ItunesTrack>.from(found);
 
       // Masukkan hasil ke katalog sementara agar dapat ditemukan
       // kembali berdasarkan ID ketika jadwal memilih lagu.
@@ -337,17 +346,18 @@ class ScheduleProvider extends ChangeNotifier {
           _catalog.add(track);
         }
       }
-
-      if (found.isEmpty) {
-        _musicSearchError = 'Musik tidak ditemukan. Coba kata pencarian lain.';
+    } catch (_) {
+      // Jangan biarkan katalog kosong: tampilkan lima lagu offline bawaan.
+      final fallback = List<ItunesTrack>.from(ItunesTrack.builtInOfflineTracks);
+      _searchResults = fallback;
+      for (final track in fallback) {
+        final index = _catalog.indexWhere((item) => item.id == track.id);
+        if (index >= 0) {
+          _catalog[index] = track;
+        } else {
+          _catalog.add(track);
+        }
       }
-    } catch (e) {
-      _musicSearchError =
-          'Pencarian Jamendo gagal. '
-          'Periksa koneksi internet dan coba kembali.';
-
-      // Hapus hasil pencarian yang gagal.
-      _searchResults = null;
     } finally {
       _isSearchingMusic = false;
       notifyListeners();
@@ -370,6 +380,7 @@ class ScheduleProvider extends ChangeNotifier {
   // ============================================================
 
   Future<ItunesTrack> ensureTrackMetadata(ItunesTrack track) async {
+    if (track.isOffline) return track;
     try {
       final enriched = await _itunesService.enrichTrack(track);
 
@@ -403,6 +414,17 @@ class ScheduleProvider extends ChangeNotifier {
       // Jika metadata gagal diambil, tetap gunakan data lagu
       // yang sudah dimiliki agar pilihan musik tidak menyebabkan crash.
       return track;
+    }
+  }
+
+  /// Mengirim jadwal aktif ke Android agar AlarmManager dapat memicu Sleep Lock
+  /// tepat saat waktu tidur tiba, termasuk ketika aplikasi sedang ditutup.
+  Future<void> _syncNativeBedtimeAlarms() async {
+    try {
+      await _deviceAdminService.syncSleepSchedules(_schedules);
+    } catch (_) {
+      // Platform non-Android atau channel belum siap tidak boleh
+      // menggagalkan penyimpanan jadwal di Flutter.
     }
   }
 }

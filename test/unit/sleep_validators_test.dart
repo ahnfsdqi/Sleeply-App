@@ -123,4 +123,60 @@ void main() {
       expect(summary.shortestRecord, isNull);
     });
   });
+
+  group('Agregasi laporan per tanggal tidur efektif', () {
+    SleepRecord record({
+      required String id,
+      required DateTime time,
+      required double hours,
+      bool cancelled = false,
+    }) {
+      return SleepRecord(
+        id: id,
+        timestamp: time.millisecondsSinceEpoch,
+        dateLabel: 'Sen, 5 Jan 2026',
+        shortDay: 'Sen',
+        bedtime: '22:30',
+        waketime: '05:30',
+        durationHours: hours,
+        durationLabel: '${hours.round()}j 0m',
+        cancelled: cancelled,
+      );
+    }
+
+    test('Sesi pada tanggal sama digabung menjadi satu batang harian', () {
+      final records = [
+        record(id: 'a', time: DateTime(2026, 1, 5, 22, 30), hours: 4.0),
+        record(id: 'b', time: DateTime(2026, 1, 6, 0, 30), hours: 2.0),
+        record(id: 'c', time: DateTime(2026, 1, 6, 2, 15), hours: 1.0),
+      ];
+
+      final grouped = groupSleepRecordsByDate(records);
+      expect(grouped, hasLength(1));
+      expect(grouped.single.durationHours, 7.0);
+      expect(grouped.single.shortDay, 'Sen');
+
+      final summary = ReportSummary.fromRecords(records, 8.0);
+      expect(summary.totalDays, 1);
+      expect(summary.targetDays, 0);
+      expect(summary.totalHours, 7.0);
+    });
+
+    test('Dua tanggal berbeda tetap menjadi dua hari target', () {
+      final records = [
+        record(id: 'a', time: DateTime(2026, 1, 5, 22, 30), hours: 5.0),
+        record(id: 'b', time: DateTime(2026, 1, 6, 1, 0), hours: 2.0),
+        record(id: 'c', time: DateTime(2026, 1, 6, 22, 30), hours: 6.0),
+      ];
+
+      final grouped = groupSleepRecordsByDate(records);
+      expect(grouped, hasLength(2));
+      expect(grouped[0].durationHours, 7.0);
+      expect(grouped[1].durationHours, 6.0);
+
+      final summary = ReportSummary.fromRecords(records, 7.0);
+      expect(summary.totalDays, 2);
+      expect(summary.targetDays, 1);
+    });
+  });
 }

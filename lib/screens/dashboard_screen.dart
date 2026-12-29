@@ -72,7 +72,7 @@ class DashboardScreen extends StatelessWidget {
                                   ),
                                   SizedBox(width: 6),
                                   Text(
-                                    'JADWAL / WAKTU AKTIF',
+                                    'JADWAL AKTIF',
                                     style: TextStyle(
                                       fontSize: 10,
                                       fontWeight: FontWeight.w800,
@@ -128,8 +128,8 @@ class DashboardScreen extends StatelessWidget {
                     children: [
                       Text(
                         activeSched != null
-                            ? '${activeSched.bedtime} -> ${activeSched.waketime}'
-                            : '00:00 -> 00:00',
+                            ? '${activeSched.bedtime} - ${activeSched.waketime}'
+                            : '00:00 - 00:00',
                         style: Theme.of(context)
                             .textTheme
                             .headlineMedium
@@ -287,7 +287,7 @@ class DashboardScreen extends StatelessWidget {
                                       ),
                                 ),
                                 Text(
-                                  '${rec.bedtime} -> ${rec.waketime}',
+                                  '${rec.bedtime} - ${rec.waketime}',
                                   style: Theme.of(context)
                                       .textTheme
                                       .bodySmall

@@ -230,7 +230,7 @@ class _MathUnlockDialogState extends State<_MathUnlockDialog> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Sesi baru berjalan ${DateFormatters.formatMinsToHM(elapsed)} (Lembur)',
+                            'Sesi tidur baru berjalan ${DateFormatters.formatMinsToHM(elapsed)}',
                             style: const TextStyle(
                               fontSize: 12.5,
                               fontWeight: FontWeight.w800,
@@ -259,7 +259,7 @@ class _MathUnlockDialogState extends State<_MathUnlockDialog> {
                           widget.onExitSleepLock();
                           showSleeplyToast(
                             context,
-                            'Sesi ditunda 60 menit (Lembur)',
+                            'Sesi ditunda 60 menit',
                           );
                         }
                       },

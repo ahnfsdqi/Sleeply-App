@@ -39,7 +39,7 @@ class ScheduleListScreen extends StatelessWidget {
       ),
       const SizedBox(height: 2),
       Text(
-        'Sinkronisasi Cloud Firestore & pengaturan iTunes Search API.',
+        'Sinkronisasi Cloud Firestore & pengaturan Jamendo API.',
         style: Theme.of(context).textTheme.bodySmall?.copyWith(fontSize: 12),
       ),
       const SizedBox(height: 12),
@@ -248,7 +248,7 @@ class ScheduleListScreen extends StatelessWidget {
                                     const SizedBox(width: 6),
                                     Expanded(
                                       child: Text(
-                                        'Tidur (iTunes): ${sleepTrack.title} - ${sleepTrack.artist}',
+                                        'Tidur (Jamendo): ${sleepTrack.title} - ${sleepTrack.artist}',
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                         style: const TextStyle(

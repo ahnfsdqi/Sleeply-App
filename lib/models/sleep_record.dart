@@ -9,6 +9,7 @@ class SleepRecord {
     required this.durationHours,
     required this.durationLabel,
     this.cancelled = false,
+    this.targetDurationHours,
   });
 
   final String id;
@@ -21,6 +22,12 @@ class SleepRecord {
   final String durationLabel;
   final bool cancelled;
 
+  /// Total durasi sesi yang tidak dibatalkan. Dipakai untuk menghitung satu
+  /// hari target setelah beberapa sesi pada tanggal yang sama digabung.
+  final double? targetDurationHours;
+
+  double get targetEligibleHours => targetDurationHours ?? durationHours;
+
   SleepRecord copyWith({
     String? id,
     int? timestamp,
@@ -31,6 +38,7 @@ class SleepRecord {
     double? durationHours,
     String? durationLabel,
     bool? cancelled,
+    double? targetDurationHours,
   }) {
     return SleepRecord(
       id: id ?? this.id,
@@ -42,6 +50,7 @@ class SleepRecord {
       durationHours: durationHours ?? this.durationHours,
       durationLabel: durationLabel ?? this.durationLabel,
       cancelled: cancelled ?? this.cancelled,
+      targetDurationHours: targetDurationHours ?? this.targetDurationHours,
     );
   }
 
@@ -56,6 +65,8 @@ class SleepRecord {
       'durationHours': durationHours,
       'durationLabel': durationLabel,
       'cancelled': cancelled,
+      if (targetDurationHours != null)
+        'targetDurationHours': targetDurationHours,
     };
   }
 
@@ -70,6 +81,7 @@ class SleepRecord {
       durationHours: (json['durationHours'] as num?)?.toDouble() ?? 0.0,
       durationLabel: (json['durationLabel'] as String?) ?? '0 Jam 00 Mnt',
       cancelled: (json['cancelled'] as bool?) ?? false,
+      targetDurationHours: (json['targetDurationHours'] as num?)?.toDouble(),
     );
   }
 }

@@ -56,7 +56,7 @@ class SleepAudioService extends ChangeNotifier {
   }
 
   // ============================================================
-  // PLAY SLEEP MUSIC - OPENVERSE
+  // PLAY SLEEP MUSIC - JAMENDO / OFFLINE
   // ============================================================
 
   Future<void> playItunesTrack(
@@ -76,11 +76,35 @@ class SleepAudioService extends ChangeNotifier {
 
     notifyListeners();
 
+    // Lagu offline bawaan langsung diputar dari WavSynthesizer tanpa
+    // menyentuh jaringan, sehingga berfungsi di Web dan Android.
+    if (track.isOffline) {
+      await _startOfflineRelaxationFallback(
+        track.id,
+        context,
+        loop: loop,
+        operationId: operationId,
+        fadeIn: fadeIn,
+      );
+      return;
+    }
+
     try {
-      // Mengambil URL audio penuh melalui Openverse.
+      // Mengambil URL streaming melalui Jamendo (atau katalog offline).
       final enriched = await _itunesService.enrichTrack(track);
 
       if (!_isCurrentOperation(operationId)) return;
+
+      if (enriched.isOffline) {
+        await _startOfflineRelaxationFallback(
+          enriched.id,
+          context,
+          loop: loop,
+          operationId: operationId,
+          fadeIn: fadeIn,
+        );
+        return;
+      }
 
       // Memastikan URL selalu bertipe String.
       final String audioUrl = (enriched.previewUrl ?? '').trim();
@@ -88,7 +112,7 @@ class SleepAudioService extends ChangeNotifier {
       // Memeriksa ketersediaan URL.
       if (audioUrl.isEmpty) {
         await _startOfflineRelaxationFallback(
-          track.id,
+          enriched.id,
           context,
           loop: loop,
           operationId: operationId,
@@ -104,7 +128,7 @@ class SleepAudioService extends ChangeNotifier {
           parsedUrl.scheme != 'https' ||
           parsedUrl.host.isEmpty) {
         await _startOfflineRelaxationFallback(
-          track.id,
+          enriched.id,
           context,
           loop: loop,
           operationId: operationId,
@@ -113,7 +137,7 @@ class SleepAudioService extends ChangeNotifier {
         return;
       }
 
-      // Memuat audio penuh dari Openverse.
+      // Memuat audio penuh dari Jamendo.
       await _player.setUrl(audioUrl).timeout(ItunesService.apiTimeout);
 
       if (!_isCurrentOperation(operationId)) return;
@@ -164,8 +188,9 @@ class SleepAudioService extends ChangeNotifier {
   // ============================================================
 
   /// Menggunakan audio relaksasi lokal ketika:
+  /// - Lagu offline bawaan Sleeply dipilih.
   /// - Tidak ada koneksi internet.
-  /// - Openverse gagal diakses.
+  /// - Jamendo gagal diakses / diblokir CORS.
   /// - URL audio tidak tersedia.
   /// - Audio gagal dimuat.
   Future<void> _startOfflineRelaxationFallback(
@@ -178,9 +203,13 @@ class SleepAudioService extends ChangeNotifier {
     try {
       if (!_isCurrentOperation(operationId)) return;
 
-      final wavBytes = WavSynthesizer.buildOfflineRelaxationWav();
+      final wavBytes = WavSynthesizer.buildOfflineTrackWav(trackId);
+      final safeId = trackId.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
+      final fileName = trackId.startsWith('itn-')
+          ? 'sleeply_offline_$safeId.wav'
+          : 'sleeply_offline_relax.wav';
 
-      await _loadWavBytes(wavBytes, fileName: 'sleeply_offline_relax.wav');
+      await _loadWavBytes(wavBytes, fileName: fileName);
 
       if (!_isCurrentOperation(operationId)) return;
 

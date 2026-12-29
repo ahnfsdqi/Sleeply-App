@@ -163,8 +163,8 @@ class _AuthScreenState extends State<AuthScreen> {
                         const SizedBox(height: 4),
                         Text(
                           _isRegister
-                              ? 'Buat akun baru untuk menyinkronkan jadwal tidur & preferensi iTunes Music.'
-                              : 'Sinkronkan jadwal tidur & preferensi iTunes Music di cloud.',
+                              ? 'Buat akun baru untuk menyinkronkan jadwal tidur & preferensi Jamendo Music.'
+                              : 'Sinkronkan jadwal tidur & preferensi Jamendo Music di cloud.',
                           textAlign: TextAlign.center,
                           style: Theme.of(context).textTheme.bodySmall
                               ?.copyWith(fontSize: 12),

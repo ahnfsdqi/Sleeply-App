@@ -305,9 +305,11 @@ class _SleepLockScreenState extends State<SleepLockScreen> {
                                       ),
 
                                       Text(
-                                        audio.isOfflineFallback
-                                            ? '${track.title} - Mode Offline (Relaksasi Lokal)'
-                                            : '${track.artist} - Jamendo Music (Loop)',
+                                        track.isOffline
+                                            ? 'Offline · Diputar lokal tanpa internet (Loop)'
+                                            : audio.isOfflineFallback
+                                                ? '${track.title} - Mode Offline (Relaksasi Lokal)'
+                                                : '${track.artist} - Jamendo Music (Loop)',
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                         style: TextStyle(
@@ -326,58 +328,40 @@ class _SleepLockScreenState extends State<SleepLockScreen> {
                         ],
                       ),
 
-                      // EMERGENCY BUTTON AND WAKE SIMULATION
-                      Column(
-                        children: [
-                          SizedBox(
-                            width: double.infinity,
-                            child: OutlinedButton.icon(
-                              onPressed: () => showMathUnlockModal(
-                                context,
-                                onExitSleepLock: widget.onExitToDashboard,
-                                onResumeSleepLockAfterSnooze:
-                                    widget.onResumeAfterSnooze,
-                              ),
-                              style: OutlinedButton.styleFrom(
-                                minimumSize: const Size.fromHeight(46),
-                                backgroundColor: Colors.white.withValues(
-                                  alpha: 0.09,
-                                ),
-                                side: BorderSide(
-                                  color: Colors.white.withValues(alpha: 0.22),
-                                ),
-                                shape: const StadiumBorder(),
-                              ),
-                              icon: const Icon(
-                                LucideIcons.shieldAlert,
-                                size: 16,
-                                color: SleeplyColors.primary,
-                              ),
-                              label: const Text(
-                                'Batalkan Sesi (Darurat)',
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 12.5,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
+                      // EMERGENCY BUTTON
+                      SizedBox(
+                        width: double.infinity,
+                        child: OutlinedButton.icon(
+                          onPressed: () => showMathUnlockModal(
+                            context,
+                            onExitSleepLock: widget.onExitToDashboard,
+                            onResumeSleepLockAfterSnooze:
+                                widget.onResumeAfterSnooze,
+                          ),
+                          style: OutlinedButton.styleFrom(
+                            minimumSize: const Size.fromHeight(46),
+                            backgroundColor: Colors.white.withValues(
+                              alpha: 0.09,
+                            ),
+                            side: BorderSide(
+                              color: Colors.white.withValues(alpha: 0.22),
+                            ),
+                            shape: const StadiumBorder(),
+                          ),
+                          icon: const Icon(
+                            LucideIcons.shieldAlert,
+                            size: 16,
+                            color: SleeplyColors.primary,
+                          ),
+                          label: const Text(
+                            'Batalkan Sesi (Darurat)',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
                             ),
                           ),
-
-                          const SizedBox(height: 6),
-
-                          TextButton(
-                            onPressed: widget.onWakeTimeArrived,
-                            child: Text(
-                              'Simulasi Jam Bangun Tiba ->',
-                              style: TextStyle(
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w600,
-                                color: Colors.white.withValues(alpha: 0.55),
-                              ),
-                            ),
-                          ),
-                        ],
+                        ),
                       ),
                     ],
                   ),

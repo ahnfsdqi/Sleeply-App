@@ -4,6 +4,7 @@ import 'providers/auth_provider.dart';
 import 'providers/schedule_provider.dart';
 import 'providers/settings_provider.dart';
 import 'providers/sleep_session_provider.dart';
+import 'services/device_admin_service.dart';
 import 'screens/auth_screen.dart';
 import 'screens/main_shell_screen.dart';
 import 'screens/onboarding_screen.dart';
@@ -26,11 +27,20 @@ class SleeplyApp extends StatefulWidget {
 class _SleeplyAppState extends State<SleeplyApp> {
   _RootView _currentView = _RootView.splash;
   final GlobalKey<NavigatorState> _navKey = GlobalKey<NavigatorState>();
+  bool _pendingNativeSleepLock = false;
+  late final DeviceAdminService _deviceAdminService;
 
   @override
   void initState() {
     super.initState();
+    // AlarmManager native dapat memicu Sleep Lock saat aplikasi masih
+    // berjalan di latar belakang atau berada di layar lain.
+    _deviceAdminService = context.read<DeviceAdminService>();
+    _deviceAdminService.setSleepLockTriggerHandler(
+          _handleNativeSleepLockTrigger,
+        );
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
       context.read<SleepSessionProvider>().startTicker(
             getActiveSchedule: () =>
                 context.read<ScheduleProvider>().activeSchedule,
@@ -40,6 +50,34 @@ class _SleeplyAppState extends State<SleeplyApp> {
             onAutoSleepTriggered: () => _openSleepLock(isAuto: true),
           );
     });
+  }
+
+  Future<void> _handleNativeSleepLockTrigger(
+    Map<String, dynamic> data,
+  ) async {
+    if (!mounted) return;
+
+    if (_currentView == _RootView.splash) {
+      // SplashScreen akan membaca dan merutekan trigger setelah data siap.
+      _pendingNativeSleepLock = true;
+      return;
+    }
+
+    final deviceAdmin = _deviceAdminService;
+    if (_currentView == _RootView.sleepLock ||
+        context.read<SleepSessionProvider>().isSleepLockOpen) {
+      await deviceAdmin.clearPendingSleepLockTrigger();
+      return;
+    }
+    if (_currentView != _RootView.main && _currentView != _RootView.wakeAlarm) {
+      _pendingNativeSleepLock = true;
+      await deviceAdmin.clearPendingSleepLockTrigger();
+      return;
+    }
+
+    await deviceAdmin.clearPendingSleepLockTrigger();
+    if (!mounted) return;
+    await _openSleepLock(isAuto: true);
   }
 
   Future<void> _openSleepLock({bool isAuto = false}) async {
@@ -109,18 +147,21 @@ class _SleeplyAppState extends State<SleeplyApp> {
         return SplashScreen(
           onAuthenticated: () => setState(() => _currentView = _RootView.main),
           onUnauthenticated: () => setState(() => _currentView = _RootView.auth),
-          onRecoverSleepLock: () async {
+          hasPendingNativeSleepLock: () => _pendingNativeSleepLock,
+          onRecoverSleepLock: (nativeTriggered) async {
+            _pendingNativeSleepLock = false;
             final saved = context
                 .read<SleepSessionProvider>()
                 .getSavedSessionForRecovery();
-            if (saved != null) {
+            if (saved != null || nativeTriggered) {
               await context.read<SleepSessionProvider>().enterSleepLock(
                     activeSchedule:
                         context.read<ScheduleProvider>().activeSchedule,
                     settings: context.read<SettingsProvider>().settings,
                     onRequestAdminPermission: () async => true,
-                    recoveredStartTime:
-                        DateTime.fromMillisecondsSinceEpoch(saved.startTimeMs),
+                    recoveredStartTime: saved != null
+                        ? DateTime.fromMillisecondsSinceEpoch(saved.startTimeMs)
+                        : null,
                   );
               if (mounted) setState(() => _currentView = _RootView.sleepLock);
             } else {
@@ -161,5 +202,11 @@ class _SleeplyAppState extends State<SleeplyApp> {
           onSnoozed: () => setState(() => _currentView = _RootView.main),
         );
     }
+  }
+
+  @override
+  void dispose() {
+    _deviceAdminService.setSleepLockTriggerHandler(null);
+    super.dispose();
   }
 }

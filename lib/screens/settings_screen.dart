@@ -256,7 +256,7 @@ class SettingsScreen extends StatelessWidget {
                 iconBg: SleeplyColors.primary,
                 iconFg: SleeplyColors.ink,
                 title: 'Panduan Aplikasi',
-                subtitle: 'Pelajari ulang penjadwalan & iTunes Search API',
+                subtitle: 'Pelajari ulang penjadwalan & Jamendo API',
                 trailing: const Icon(LucideIcons.chevronRight, size: 16),
                 onTap: onReplayOnboarding,
               ),

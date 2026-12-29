@@ -279,7 +279,7 @@ class _ScheduleFormScreenState extends State<ScheduleFormScreen> {
                                   ),
                                   SizedBox(width: 6),
                                   Text(
-                                    'Musik Tidur (iTunes)',
+                                    'Musik Tidur (Jamendo)',
                                     style: TextStyle(
                                       fontSize: 12,
                                       fontWeight: FontWeight.w800,

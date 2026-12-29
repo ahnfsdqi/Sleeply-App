@@ -132,7 +132,8 @@ class ReportProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Catatan dalam periode terpilih, diurutkan kronologis (lama -> baru) untuk grafik.
+  /// Catatan harian dalam periode terpilih, digabung per tanggal efektif dan
+  /// diurutkan kronologis (lama -> baru) untuk grafik.
   List<SleepRecord> get periodRecordsChronological {
     Iterable<SleepRecord> filtered;
     if (_preset == ReportPeriodPreset.all) {
@@ -149,7 +150,7 @@ class ReportProvider extends ChangeNotifier {
         return d >= startMs && d <= endMs;
       });
     }
-    return filtered.toList().reversed.toList();
+    return groupSleepRecordsByDate(filtered.toList());
   }
 
   ReportSummary summaryForPeriod(double sleepGoal) {
@@ -157,7 +158,10 @@ class ReportProvider extends ChangeNotifier {
   }
 
   ReportSummary summaryLast7Days(double sleepGoal) {
-    final last7 = _allRecords.take(7).toList();
+    final grouped = groupSleepRecordsByDate(_allRecords);
+    final last7 = grouped.length > 7
+        ? grouped.sublist(grouped.length - 7)
+        : grouped;
     return ReportSummary.fromRecords(last7, sleepGoal);
   }
 

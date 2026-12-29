@@ -131,7 +131,12 @@ class SleepLockGuardService : Service() {
          * Bila izin overlay belum ada, kirim juga notifikasi full-screen intent
          * sebagai jalur cadangan agar Android tetap mengizinkan activity tampil.
          */
-        fun bringSleepLockToFront(context: Context, ignoreDebounce: Boolean = false) {
+        fun bringSleepLockToFront(
+            context: Context,
+            ignoreDebounce: Boolean = false,
+            scheduleId: String? = null,
+            scheduleTitle: String? = null
+        ) {
             if (!isSleepLockActive(context)) return
 
             val now = SystemClock.elapsedRealtime()
@@ -152,6 +157,12 @@ class SleepLockGuardService : Service() {
                 if (context !is Activity) {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
+                if (!scheduleId.isNullOrEmpty()) {
+                    putExtra(SleepLockAlarmScheduler.EXTRA_SCHEDULE_ID, scheduleId)
+                }
+                if (!scheduleTitle.isNullOrEmpty()) {
+                    putExtra(SleepLockAlarmScheduler.EXTRA_SCHEDULE_TITLE, scheduleTitle)
+                }
             }
 
             try {
@@ -163,18 +174,22 @@ class SleepLockGuardService : Service() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
                 !Settings.canDrawOverlays(context)
             ) {
-                postFullScreenFallback(context)
+                postFullScreenFallback(context, scheduleId, scheduleTitle)
             }
         }
 
-        private fun postFullScreenFallback(context: Context) {
+        private fun postFullScreenFallback(
+            context: Context,
+            scheduleId: String? = null,
+            scheduleTitle: String? = null
+        ) {
             try {
                 val manager =
                     context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
                 createNotificationChannels(context)
                 manager.notify(
                     FULLSCREEN_NOTIFICATION_ID,
-                    buildFullScreenNotification(context)
+                    buildFullScreenNotification(context, scheduleId, scheduleTitle)
                 )
             } catch (_: Exception) {
                 // Jangan pernah mengganggu alur layar kunci.
@@ -205,7 +220,11 @@ class SleepLockGuardService : Service() {
             manager.createNotificationChannel(alert)
         }
 
-        private fun contentPendingIntent(context: Context): PendingIntent {
+        private fun contentPendingIntent(
+            context: Context,
+            scheduleId: String? = null,
+            scheduleTitle: String? = null
+        ): PendingIntent {
             val intent = Intent(context, MainActivity::class.java).apply {
                 action = ACTION_SHOW_SLEEP_LOCK
                 addFlags(
@@ -213,6 +232,12 @@ class SleepLockGuardService : Service() {
                         Intent.FLAG_ACTIVITY_CLEAR_TOP or
                         Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
                 )
+                if (!scheduleId.isNullOrEmpty()) {
+                    putExtra(SleepLockAlarmScheduler.EXTRA_SCHEDULE_ID, scheduleId)
+                }
+                if (!scheduleTitle.isNullOrEmpty()) {
+                    putExtra(SleepLockAlarmScheduler.EXTRA_SCHEDULE_TITLE, scheduleTitle)
+                }
             }
             val flags = PendingIntent.FLAG_UPDATE_CURRENT or
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
@@ -241,8 +266,12 @@ class SleepLockGuardService : Service() {
                 .build()
         }
 
-        private fun buildFullScreenNotification(context: Context): Notification {
-            val pendingIntent = contentPendingIntent(context)
+        private fun buildFullScreenNotification(
+            context: Context,
+            scheduleId: String? = null,
+            scheduleTitle: String? = null
+        ): Notification {
+            val pendingIntent = contentPendingIntent(context, scheduleId, scheduleTitle)
             val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 Notification.Builder(context, ALERT_CHANNEL_ID)
             } else {
