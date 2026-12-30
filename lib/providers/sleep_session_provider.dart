@@ -41,6 +41,7 @@ class SleepSessionProvider extends ChangeNotifier {
   Timer? _snooze60Timer;
   Timer? _wakeSnoozeTimer;
   String? _lastAutoTriggeredMinuteKey;
+  String? _lastObservedMinuteKey;
 
   int _mathA = 14;
   int _mathB = 8;
@@ -58,20 +59,30 @@ class SleepSessionProvider extends ChangeNotifier {
     required void Function() onAutoSleepTriggered,
   }) {
     _ticker?.cancel();
+    final startedAt = DateTime.now();
+    // Mulai dari menit saat ticker dibuat agar jadwal yang jam mulainya sudah
+    // lewat (atau baru saja disimpan pada menit berjalan) tidak langsung
+    // memicu Sleep Lock. Pemicu hanya terjadi saat menit berganti ke jam tidur.
+    _lastObservedMinuteKey = '${startedAt.year}-${startedAt.month}-'
+        '${startedAt.day}-${DateFormatters.formatHHMM(startedAt)}';
     _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
       notifyListeners();
+
+      final now = DateTime.now();
+      final currentHM = DateFormatters.formatHHMM(now);
+      final minuteKey = '${now.year}-${now.month}-${now.day}-$currentHM';
+      if (_lastObservedMinuteKey == minuteKey) return;
+      _lastObservedMinuteKey = minuteKey;
+
       if (!isAuthenticated() || _isSleepLockOpen || _isWakeAlarmOpen) return;
 
       final active = getActiveSchedule();
       if (active == null) return;
 
-      final now = DateTime.now();
       final dayLabel =
           SleepSchedule.allDays[(now.weekday - 1).clamp(0, 6)];
       if (!active.days.contains(dayLabel)) return;
 
-      final currentHM = DateFormatters.formatHHMM(now);
-      final minuteKey = '${now.year}-${now.month}-${now.day}-$currentHM';
       if (currentHM == active.bedtime &&
           _lastAutoTriggeredMinuteKey != minuteKey) {
         _lastAutoTriggeredMinuteKey = minuteKey;
@@ -133,9 +144,9 @@ class SleepSessionProvider extends ChangeNotifier {
     _isSleepLockOpen = true;
     notifyListeners();
 
-    // Aktifkan penjaga layar kunci native, lalu kunci layar fisik Android.
+    // Aktifkan penjaga layar kunci native. Jangan panggil lockNow(): Sleep
+    // Lock menimpa layar aktif dengan SleepLockScreen tanpa mematikan layar.
     await _deviceAdminService.setSleepLockActive(true);
-    await _deviceAdminService.lockNow();
     return true;
   }
 

@@ -1,16 +1,15 @@
 package id.ac.unida.sleeply.sleeply
 
-import android.app.admin.DevicePolicyManager
 import android.content.BroadcastReceiver
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 
 /**
  * Menerima alarm jam tidur dari AlarmManager (serta boot/update aplikasi).
  * Saat alarm berbunyi: aktifkan status Sleep Lock native, jalankan foreground
- * guard service, buka MainActivity langsung ke SleepLockScreen, lalu jadwalkan
- * alarm berikutnya agar rantai jadwal tetap berjalan tanpa membuka aplikasi.
+ * guard service, langsung tampilkan MainActivity ke SleepLockScreen ("Sleep
+ * Well") tanpa mematikan layar, lalu jadwalkan alarm berikutnya agar rantai
+ * jadwal tetap berjalan tanpa membuka aplikasi.
  */
 class SleepLockAlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
@@ -22,21 +21,23 @@ class SleepLockAlarmReceiver : BroadcastReceiver() {
                 val scheduleTitle =
                     intent.getStringExtra(SleepLockAlarmScheduler.EXTRA_SCHEDULE_TITLE)
 
-                // 1) Kunci layar fisik lebih dulu bila Device Admin aktif.
-                lockDeviceIfAdmin(context)
-
-                // 2) Tandai sesi aktif & jalankan penjaga Sleep Lock dengan
-                // notifikasi IMPORTANCE_HIGH + full-screen intent.
+                // 1) Tandai sesi Sleep Lock aktif sebelum service/activity dimulai.
                 SleepLockGuardService.persistActive(context, true)
+
+                // 2) Jalankan penjaga Sleep Lock sebagai foreground service.
                 SleepLockGuardService.start(context)
+
+                // 3) Notifikasi full-screen sebagai jalur cadangan bila izin
+                // overlay belum diberikan.
                 SleepLockGuardService.showFullScreenAlert(
                     context,
                     scheduleId = scheduleId,
                     scheduleTitle = scheduleTitle
                 )
 
-                // 3) Buka MainActivity (SleepLockScreen / "Sleep Well")
-                // dengan showWhenLocked + turnScreenOn.
+                // 4) Langsung startActivity ke MainActivity dengan route
+                // SleepLockScreen ("Sleep Well") di atas layar yang sedang aktif
+                // tanpa memanggil DevicePolicyManager.lockNow().
                 SleepLockGuardService.bringSleepLockToFront(
                     context,
                     ignoreDebounce = true,
@@ -54,20 +55,6 @@ class SleepLockAlarmReceiver : BroadcastReceiver() {
             "com.htc.intent.action.QUICKBOOT_POWERON" -> {
                 SleepLockAlarmScheduler.rescheduleAll(context)
             }
-        }
-    }
-
-    private fun lockDeviceIfAdmin(context: Context) {
-        val dpm = context.getSystemService(Context.DEVICE_POLICY_SERVICE)
-            as? DevicePolicyManager ?: return
-        val component = ComponentName(context, SleeplyDeviceAdminReceiver::class.java)
-        if (!dpm.isAdminActive(component)) return
-        try {
-            dpm.lockNow()
-        } catch (_: SecurityException) {
-            // Izin Device Admin dicabut di tengah proses; lanjutkan alur alarm.
-        } catch (_: Exception) {
-            // Jangan ganggu penjadwalan bila lockNow gagal.
         }
     }
 }

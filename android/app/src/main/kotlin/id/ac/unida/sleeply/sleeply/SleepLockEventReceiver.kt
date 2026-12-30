@@ -15,7 +15,10 @@ class SleepLockEventReceiver : BroadcastReceiver() {
             return
         }
         if (SleepLockGuardService.isSleepLockActive(context)) {
-            SleepLockGuardService.bringSleepLockToFront(context)
+            SleepLockGuardService.bringSleepLockToFront(
+                context,
+                ignoreDebounce = true
+            )
         }
     }
 }

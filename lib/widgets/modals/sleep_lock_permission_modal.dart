@@ -170,8 +170,8 @@ class _SleepLockPermissionDialogState
                   icon: LucideIcons.shieldCheck,
                   title: 'Device Administrator',
                   description: _adminActive
-                      ? 'Aktif — Sleeply dapat memanggil lockNow() saat jadwal tidur tiba.'
-                      : 'Belum aktif — wajib agar layar HP dapat dikunci otomatis.',
+                      ? 'Aktif — Sleeply dapat menampilkan Sleep Well saat jadwal tidur tiba.'
+                      : 'Belum aktif — wajib agar Sleep Lock dapat aktif otomatis.',
                   active: _adminActive,
                   busy: _busyAdmin,
                   onActivate: _activateAdmin,

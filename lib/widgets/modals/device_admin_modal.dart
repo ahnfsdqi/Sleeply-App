@@ -65,7 +65,7 @@ Future<bool> showDeviceAdminPermissionDialog(BuildContext context) async {
               ),
               const SizedBox(height: 14),
               Text(
-                'Dengan mengaktifkan izin ini, Sleeply diizinkan mengunci layar otomatis (lockNow()) tepat saat jadwal tidur dimulai.',
+                'Dengan mengaktifkan izin ini, Sleeply dapat menampilkan layar Sleep Lock tepat saat jadwal tidur dimulai.',
                 style: Theme.of(ctx)
                     .textTheme
                     .bodySmall

@@ -39,6 +39,16 @@ class SleepLockGuardService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        super.onTaskRemoved(rootIntent)
+        if (isSleepLockActive(this)) {
+            bringSleepLockToFront(
+                applicationContext,
+                ignoreDebounce = true
+            )
+        }
+    }
+
     override fun onDestroy() {
         unregisterLockEventReceiver()
         super.onDestroy()
@@ -75,6 +85,8 @@ class SleepLockGuardService : Service() {
         const val KEY_ACTIVE = "sleep_lock_active"
         const val ACTION_SHOW_SLEEP_LOCK =
             "id.ac.unida.sleeply.sleeply.action.SHOW_SLEEP_LOCK"
+        const val EXTRA_ROUTE = "sleep_lock_route"
+        const val ROUTE_SLEEP_LOCK = "sleep_lock"
 
         private const val ACTION_START =
             "id.ac.unida.sleeply.sleeply.action.START_LOCK_GUARD"
@@ -168,20 +180,7 @@ class SleepLockGuardService : Service() {
                 lastBringAt = now
             }
 
-            val intent = Intent(context, MainActivity::class.java).apply {
-                action = ACTION_SHOW_SLEEP_LOCK
-                addFlags(
-                    Intent.FLAG_ACTIVITY_NEW_TASK or
-                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                        Intent.FLAG_ACTIVITY_SINGLE_TOP
-                )
-                if (!scheduleId.isNullOrEmpty()) {
-                    putExtra(SleepLockAlarmScheduler.EXTRA_SCHEDULE_ID, scheduleId)
-                }
-                if (!scheduleTitle.isNullOrEmpty()) {
-                    putExtra(SleepLockAlarmScheduler.EXTRA_SCHEDULE_TITLE, scheduleTitle)
-                }
-            }
+            val intent = buildSleepLockIntent(context, scheduleId, scheduleTitle)
 
             try {
                 context.startActivity(intent)
@@ -228,18 +227,20 @@ class SleepLockGuardService : Service() {
             manager.createNotificationChannel(alert)
         }
 
-        private fun contentPendingIntent(
+        private fun buildSleepLockIntent(
             context: Context,
             scheduleId: String? = null,
             scheduleTitle: String? = null
-        ): PendingIntent {
-            val intent = Intent(context, MainActivity::class.java).apply {
+        ): Intent {
+            return Intent(context, MainActivity::class.java).apply {
                 action = ACTION_SHOW_SLEEP_LOCK
                 addFlags(
                     Intent.FLAG_ACTIVITY_NEW_TASK or
-                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                        Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or
                         Intent.FLAG_ACTIVITY_SINGLE_TOP
                 )
+                putExtra(SleepLockAlarmScheduler.EXTRA_OPEN_SLEEP_LOCK, true)
+                putExtra(EXTRA_ROUTE, ROUTE_SLEEP_LOCK)
                 if (!scheduleId.isNullOrEmpty()) {
                     putExtra(SleepLockAlarmScheduler.EXTRA_SCHEDULE_ID, scheduleId)
                 }
@@ -247,6 +248,14 @@ class SleepLockGuardService : Service() {
                     putExtra(SleepLockAlarmScheduler.EXTRA_SCHEDULE_TITLE, scheduleTitle)
                 }
             }
+        }
+
+        private fun contentPendingIntent(
+            context: Context,
+            scheduleId: String? = null,
+            scheduleTitle: String? = null
+        ): PendingIntent {
+            val intent = buildSleepLockIntent(context, scheduleId, scheduleTitle)
             val flags = PendingIntent.FLAG_UPDATE_CURRENT or
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                     PendingIntent.FLAG_IMMUTABLE

@@ -137,15 +137,8 @@ object SleepLockAlarmScheduler {
         triggerAt: Long,
         operation: PendingIntent
     ) {
-        // Android 12+ membatasi alarm presisi bila izin SCHEDULE_EXACT_ALARM
-        // belum diberikan; pakai fallback inexact yang tetap membangunkan.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-            !alarmManager.canScheduleExactAlarms()
-        ) {
-            scheduleInexact(alarmManager, triggerAt, operation)
-            return
-        }
-
+        // Selalu utamakan setAlarmClock agar alarm jadwal tidur terpicu tepat
+        // pada detik ke-00 dan ditampilkan sebagai alarm aktif di sistem.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
             try {
                 val showIntent = showSleepLockPendingIntent(context, spec)
@@ -155,7 +148,8 @@ object SleepLockAlarmScheduler {
                 )
                 return
             } catch (_: SecurityException) {
-                // Coba jalur exact/inexact di bawah.
+                // Izin exact alarm mungkin belum diberikan; coba jalur exact
+                // lalu inexact di bawah.
             } catch (_: Exception) {
                 // Coba jalur exact/inexact di bawah.
             }
@@ -255,11 +249,12 @@ object SleepLockAlarmScheduler {
         val intent = Intent(context, MainActivity::class.java).apply {
             action = SleepLockGuardService.ACTION_SHOW_SLEEP_LOCK
             addFlags(
-                Intent.FLAG_ACTIVITY_SINGLE_TOP or
-                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                Intent.FLAG_ACTIVITY_NEW_TASK or
                     Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or
-                    Intent.FLAG_ACTIVITY_NEW_TASK
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP
             )
+            putExtra(EXTRA_OPEN_SLEEP_LOCK, true)
+            putExtra(SleepLockGuardService.EXTRA_ROUTE, SleepLockGuardService.ROUTE_SLEEP_LOCK)
             putExtra(EXTRA_SCHEDULE_ID, spec.id)
             putExtra(EXTRA_SCHEDULE_TITLE, spec.label)
         }
@@ -279,10 +274,13 @@ object SleepLockAlarmScheduler {
         if (hour !in 0..23 || minute !in 0..59) return null
 
         // Bila daftar hari kosong, perlakukan sebagai setiap hari.
-        val activeDays = if (spec.days.isEmpty()) {
+        val normalizedDays = spec.days
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+        val activeDays = if (normalizedDays.isEmpty()) {
             listOf("Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min")
         } else {
-            spec.days
+            normalizedDays
         }
 
         for (offset in 0..7) {
@@ -294,7 +292,10 @@ object SleepLockAlarmScheduler {
                 set(Calendar.SECOND, 0)
                 set(Calendar.MILLISECOND, 0)
             }
-            if (candidate.timeInMillis <= now + 1000L) continue
+            // Hari ini hanya dipakai bila jam mulai benar-benar masih di masa
+            // depan. Jam yang sudah lewat dilewati ke hari aktif berikutnya
+            // agar tidak memicu Sleep Lock secara tiba-tiba saat jadwal disimpan.
+            if (candidate.timeInMillis <= now) continue
             val dayLabel = dayLabel(candidate.get(Calendar.DAY_OF_WEEK))
             if (activeDays.contains(dayLabel)) {
                 return candidate.timeInMillis

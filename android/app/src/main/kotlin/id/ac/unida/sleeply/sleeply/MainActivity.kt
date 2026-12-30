@@ -1,7 +1,6 @@
 package id.ac.unida.sleeply.sleeply
 
 import android.app.Activity
-import android.app.KeyguardManager
 import android.app.admin.DevicePolicyManager
 import android.content.ComponentName
 import android.content.Context
@@ -11,8 +10,9 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.os.SystemClock
+import android.os.PowerManager
 import android.provider.Settings
+import android.view.WindowManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -30,25 +30,15 @@ class MainActivity : FlutterActivity() {
     private var pendingSleepLockTrigger: HashMap<String, Any?>? = null
     private var sleepLockActive = false
     private var guardSuspended = false
-    private var isActivityResumed = false
-    private var guardSuppressedUntil = 0L
+
+    private val powerManager: PowerManager
+        get() = getSystemService(Context.POWER_SERVICE) as PowerManager
 
     private val devicePolicyManager: DevicePolicyManager
         get() = getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
 
     private val adminComponent: ComponentName
         get() = ComponentName(this, SleeplyDeviceAdminReceiver::class.java)
-
-    private val keyguardManager: KeyguardManager
-        get() = getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
-
-    private val reassertLockRunnable = Runnable {
-        if (!shouldReassertLock()) return@Runnable
-        SleepLockGuardService.bringSleepLockToFront(
-            this,
-            ignoreDebounce = true
-        )
-    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -73,15 +63,20 @@ class MainActivity : FlutterActivity() {
     private fun handleLaunchIntent(intent: Intent?) {
         val target = intent ?: return
         val action = target.action
+        val route = target.getStringExtra(SleepLockGuardService.EXTRA_ROUTE)
         val openFromAlarm = action == SleepLockGuardService.ACTION_SHOW_SLEEP_LOCK ||
-            target.getBooleanExtra(SleepLockAlarmScheduler.EXTRA_OPEN_SLEEP_LOCK, false)
+            target.getBooleanExtra(SleepLockAlarmScheduler.EXTRA_OPEN_SLEEP_LOCK, false) ||
+            route == SleepLockGuardService.ROUTE_SLEEP_LOCK
         if (!openFromAlarm) return
 
-        // Izinkan Sleep Well tampil di atas keyguard dan nyalakan layar.
+        // Izinkan Sleep Well tampil di atas keyguard, nyalakan layar, dan
+        // jaga layar tetap menyala selama Sleep Lock aktif.
+        sleepLockActive = true
         applyLockScreenFlags(true)
 
         val trigger = hashMapOf<String, Any?>(
             "source" to "native_alarm",
+            "route" to SleepLockGuardService.ROUTE_SLEEP_LOCK,
             "scheduleId" to target.getStringExtra(
                 SleepLockAlarmScheduler.EXTRA_SCHEDULE_ID
             ),
@@ -95,6 +90,7 @@ class MainActivity : FlutterActivity() {
         // Tandai intent sudah diproses agar recreation tidak memicu ulang.
         target.action = Intent.ACTION_MAIN
         target.removeExtra(SleepLockAlarmScheduler.EXTRA_OPEN_SLEEP_LOCK)
+        target.removeExtra(SleepLockGuardService.EXTRA_ROUTE)
 
         val channel = methodChannel
         if (channel != null) {
@@ -136,7 +132,7 @@ class MainActivity : FlutterActivity() {
                                 putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, adminComponent)
                                 putExtra(
                                     DevicePolicyManager.EXTRA_ADD_EXPLANATION,
-                                    "Sleeply memerlukan izin Device Administrator untuk mengunci layar otomatis (lockNow) saat jadwal tidur dimulai."
+                                    "Sleeply memerlukan izin Device Administrator untuk menampilkan layar Sleep Lock saat jadwal tidur dimulai."
                                 )
                             }
                             startActivityForResult(intent, requestCodeEnableAdmin)
@@ -147,17 +143,6 @@ class MainActivity : FlutterActivity() {
                             devicePolicyManager.removeActiveAdmin(adminComponent)
                         }
                         result.success(true)
-                    }
-                    "lockNow" -> {
-                        if (devicePolicyManager.isAdminActive(adminComponent)) {
-                            // Beri jeda agar onPause akibat layar terkunci tidak
-                            // langsung memunculkan ulang activity sebelum keyguard aktif.
-                            guardSuppressedUntil = SystemClock.elapsedRealtime() + 1500L
-                            devicePolicyManager.lockNow()
-                            result.success(true)
-                        } else {
-                            result.success(false)
-                        }
                     }
                     "setSleepLockActive" -> {
                         val active = call.argument<Boolean>("active") ?: false
@@ -201,23 +186,40 @@ class MainActivity : FlutterActivity() {
 
     private fun applySleepLockState(active: Boolean) {
         sleepLockActive = active
-        guardSuppressedUntil = 0L
         applyLockScreenFlags(active)
         if (active) {
             SleepLockGuardService.persistActive(this, true)
             SleepLockGuardService.start(this)
         } else {
-            mainHandler.removeCallbacks(reassertLockRunnable)
             SleepLockGuardService.persistActive(this, false)
             SleepLockGuardService.stop(this)
         }
     }
 
-    /** Menampilkan activity di atas keyguard dan menyalakan layar saat Sleep Lock. */
+    /**
+     * Menampilkan activity di atas keyguard, menyalakan layar, dan menahan
+     * layar tetap menyala selama Sleep Lock ("Sleep Well") aktif.
+     */
+    @Suppress("DEPRECATION")
     private fun applyLockScreenFlags(show: Boolean) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
             setShowWhenLocked(show)
             setTurnScreenOn(show)
+        } else if (show) {
+            window.addFlags(
+                WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+                    WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
+            )
+        } else {
+            window.clearFlags(
+                WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+                    WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
+            )
+        }
+        if (show) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
     }
 
@@ -249,23 +251,21 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private fun shouldReassertLock(): Boolean {
-        if (!sleepLockActive || guardSuspended || isFinishing) return false
-        if (isActivityResumed) return false
-        if (SystemClock.elapsedRealtime() < guardSuppressedUntil) return false
-        return !keyguardManager.isKeyguardLocked
-    }
-
-    private fun scheduleReassertLock() {
+    /**
+     * Saat pengguna menekan Home / berpindah aplikasi selama Sleep Lock aktif,
+     * tarik kembali MainActivity (SleepLockScreen) ke depan tanpa jeda.
+     */
+    private fun reassertSleepLockNow() {
         if (!sleepLockActive || guardSuspended || isFinishing) return
-        mainHandler.removeCallbacks(reassertLockRunnable)
-        mainHandler.postDelayed(reassertLockRunnable, 160L)
+        if (!powerManager.isInteractive) return
+        SleepLockGuardService.bringSleepLockToFront(
+            this,
+            ignoreDebounce = true
+        )
     }
 
     override fun onResume() {
         super.onResume()
-        isActivityResumed = true
-        mainHandler.removeCallbacks(reassertLockRunnable)
         if (sleepLockActive) {
             SleepLockGuardService.start(this)
         }
@@ -282,27 +282,18 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onPause() {
-        isActivityResumed = false
         super.onPause()
-        if (!sleepLockActive || guardSuspended || isFinishing) return
-        if (!keyguardManager.isKeyguardLocked) {
-            scheduleReassertLock()
-        }
+        reassertSleepLockNow()
     }
 
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
-        if (sleepLockActive && !guardSuspended && !isFinishing &&
-            !keyguardManager.isKeyguardLocked
-        ) {
-            scheduleReassertLock()
-        }
+        reassertSleepLockNow()
     }
 
     override fun onDestroy() {
         methodChannel?.setMethodCallHandler(null)
         methodChannel = null
-        mainHandler.removeCallbacks(reassertLockRunnable)
         super.onDestroy()
     }
 

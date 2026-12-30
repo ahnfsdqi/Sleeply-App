@@ -217,6 +217,9 @@ class ScheduleProvider extends ChangeNotifier {
         schedules: _schedules,
         settings: settings,
       );
+      if (stamped.active) {
+        await _ensureExactAlarmPermission();
+      }
       await _syncNativeBedtimeAlarms();
 
       notifyListeners();
@@ -272,6 +275,9 @@ class ScheduleProvider extends ChangeNotifier {
         schedules: _schedules,
         settings: settings,
       );
+      if (toggled.active) {
+        await _ensureExactAlarmPermission();
+      }
       await _syncNativeBedtimeAlarms();
 
       notifyListeners();
@@ -414,6 +420,16 @@ class ScheduleProvider extends ChangeNotifier {
       // Jika metadata gagal diambil, tetap gunakan data lagu
       // yang sudah dimiliki agar pilihan musik tidak menyebabkan crash.
       return track;
+    }
+  }
+
+  /// Meminta izin alarm presisi agar AlarmManager.setAlarmClock dapat
+  /// terpicu tepat pada detik ke-00 jam tidur yang disetel.
+  Future<void> _ensureExactAlarmPermission() async {
+    try {
+      await _notificationService.requestExactAlarmPermissionIfNeeded();
+    } catch (_) {
+      // Jangan gagalkan penyimpanan jadwal bila izin tidak dapat diminta.
     }
   }
 

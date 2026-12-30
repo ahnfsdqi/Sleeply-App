@@ -88,18 +88,6 @@ class DeviceAdminService {
     }
   }
 
-  /// Memanggil DevicePolicyManager.lockNow() melalui native Android MethodChannel.
-  Future<bool> lockNow() async {
-    try {
-      final result = await _channel.invokeMethod<bool>('lockNow');
-      return result ?? false;
-    } on MissingPluginException {
-      return false;
-    } on PlatformException {
-      return false;
-    }
-  }
-
   /// Menyalakan/mematikan penjaga layar Sleep Lock di Android (foreground service).
   Future<void> setSleepLockActive(bool active) async {
     try {
