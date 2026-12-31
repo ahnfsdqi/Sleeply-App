@@ -32,10 +32,9 @@ class MainActivity : FlutterActivity() {
     private var pendingSleepLockTrigger: HashMap<String, Any?>? = null
     private var pendingWakeAlarmTrigger: HashMap<String, Any?>? = null
     private var sleepLockActive = false
-    private var kioskActive = false
-
-    private val activityManager: ActivityManager
-        get() = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+    private var lockTaskPromptShown = false
+    private var lockTaskRequested = false
+    private var wasStopped = false
 
     private val powerManager: PowerManager
         get() = getSystemService(Context.POWER_SERVICE) as PowerManager
@@ -292,42 +291,84 @@ class MainActivity : FlutterActivity() {
     }
 
     /**
-     * Mode kiosk (startLockTask) hanya diaktifkan selama Sleep Lock aktif.
-     * Bila aplikasi berstatus Device Admin (bukan Device Owner), Android
-     * memakai screen pinning; kegagalan tetap ditangani oleh guard service.
+     * Mengaktifkan Screen Pinning / Kiosk Mode (Lock Task) agar tombol Home
+     * dan Recent Apps tidak dapat keluar dari SleepLockScreen selama sesi
+     * aktif. Bila aplikasi Device Owner, paket diizinkan otomatis tanpa
+     * konfirmasi; bila bukan, Android menampilkan dialog screen pinning.
      */
-    private fun enableKioskLockInternal(): Boolean {
-        if (!sleepLockActive) return false
-        return try {
-            if (devicePolicyManager.isAdminActive(adminComponent)) {
-                try {
-                    devicePolicyManager.setLockTaskPackages(
-                        adminComponent,
-                        arrayOf(packageName)
-                    )
-                } catch (_: Exception) {
-                    // Bukan Device Owner: lanjutkan ke startLockTask biasa.
-                }
+    private fun enterLockTaskMode() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return
+        if (!sleepLockActive || isGuardSuspended || isFinishing) return
+        try {
+            if (devicePolicyManager.isDeviceOwnerApp(packageName)) {
+                devicePolicyManager.setLockTaskPackages(
+                    adminComponent,
+                    arrayOf(packageName)
+                )
             }
-            if (activityManager.lockTaskModeState ==
-                ActivityManager.LOCK_TASK_MODE_NONE
-            ) {
-                startLockTask()
-            }
-            kioskActive = true
-            true
         } catch (_: Exception) {
-            false
+            // Bukan Device Owner: lanjutkan ke startLockTask biasa.
+        }
+        if (!isInLockTaskMode()) {
+            // Hindari memunculkan dialog screen pinning berulang kali bila
+            // pengguna baru saja menolak/menutup dialog tersebut.
+            if (lockTaskPromptShown) return
+            lockTaskPromptShown = true
+            try {
+                startLockTask()
+                lockTaskRequested = true
+            } catch (_: Exception) {
+                lockTaskPromptShown = false
+                lockTaskRequested = false
+                // Perangkat menolak lock task; lifecycle + service watchdog
+                // tetap menjadi lapis pengaman berikutnya.
+            }
         }
     }
 
-    private fun disableKioskLockInternal() {
+    /** Mematikan Screen Pinning / Kiosk Mode saat sesi Sleep Lock berakhir. */
+    private fun exitLockTaskMode() {
         try {
-            stopLockTask()
+            if (isInLockTaskMode() || lockTaskRequested) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    stopLockTask()
+                }
+            }
         } catch (_: Exception) {
-            // Activity memang tidak sedang berada dalam mode lock task.
+            // Abaikan bila activity sudah tidak berada dalam mode lock task.
+        } finally {
+            lockTaskRequested = false
+            lockTaskPromptShown = false
         }
-        kioskActive = false
+    }
+
+    /**
+     * Cek status lock task dengan aman untuk semua versi Android.
+     * API 23+ memakai ActivityManager.lockTaskModeState; API lebih lama
+     * memakai ActivityManager.isInLockTaskMode (deprecated) atau state internal.
+     */
+    @Suppress("DEPRECATION")
+    private fun isInLockTaskMode(): Boolean {
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                activityManager.lockTaskModeState !=
+                    ActivityManager.LOCK_TASK_MODE_NONE
+            } else {
+                activityManager.isInLockTaskMode || lockTaskRequested
+            }
+        } catch (_: Exception) {
+            lockTaskRequested
+        }
+    }
+
+    private fun enableKioskLockInternal(): Boolean {
+        if (!sleepLockActive) return false
+        enterLockTaskMode()
+        return isInLockTaskMode() || lockTaskRequested
+    }
+
+    private fun disableKioskLockInternal() {
+        exitLockTaskMode()
     }
 
     /**
@@ -432,15 +473,14 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onPause() {
-        isActivityInForeground = false
-        super.onPause()
         isActivityForeground = false
+        super.onPause()
         reassertSleepLockNow()
     }
 
     override fun onStop() {
         wasStopped = true
-        isActivityInForeground = false
+        isActivityForeground = false
         super.onStop()
         reassertSleepLockNow()
     }

@@ -131,6 +131,28 @@ class _SleeplyAppState extends State<SleeplyApp> {
     }
   }
 
+  /// Keluar dari Sleep Lock dengan aman: hentikan musik tidur, matikan
+  /// penjaga native + kiosk lock + alarm bangun native, lalu kembali ke
+  /// Dashboard (MainShellScreen).
+  Future<void> _exitSleepLockSafely() async {
+    final audio = context.read<SleepAudioService>();
+    final deviceAdmin = context.read<DeviceAdminService>();
+    try {
+      await audio.stopAll();
+    } catch (_) {
+      // Abaikan bila audio sudah berhenti.
+    }
+    try {
+      await deviceAdmin.setSleepLockActive(false);
+      await deviceAdmin.disableKioskLock();
+      await deviceAdmin.cancelWakeAlarm();
+    } catch (_) {
+      // Abaikan bila native tidak tersedia (non-Android).
+    }
+    if (!mounted) return;
+    setState(() => _currentView = _RootView.main);
+  }
+
   /// Jam bangun tiba (timer Flutter per detik atau AlarmManager native):
   /// keluar dari SleepLockScreen ke Dashboard, hentikan musik tidur, catat
   /// sesi, matikan kiosk, lalu bunyikan alarm bangun.
