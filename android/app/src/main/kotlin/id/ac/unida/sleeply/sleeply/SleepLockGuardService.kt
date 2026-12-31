@@ -57,6 +57,7 @@ class SleepLockGuardService : Service() {
         super.onCreate()
         createNotificationChannels(this)
         registerLockEventReceiver()
+        watchdogHandler.postDelayed(watchdogRunnable, WATCHDOG_INTERVAL_MS)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {

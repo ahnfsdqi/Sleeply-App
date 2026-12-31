@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:provider/provider.dart';
+
 import '../../providers/auth_provider.dart';
 import '../../providers/history_provider.dart';
 import '../../providers/report_provider.dart';
@@ -61,6 +62,9 @@ class _MathUnlockDialogState extends State<_MathUnlockDialog> {
     final session = context.read<SleepSessionProvider>();
     final parsed = int.tryParse(_ansCtrl.text.trim());
     if (parsed != session.mathAnswer) {
+      // Jawaban salah: tampilkan error sekaligus ganti dengan soal baru.
+      session.generateNewMathChallenge();
+      _ansCtrl.clear();
       setState(() => _wrongAnswer = true);
       return;
     }
@@ -71,7 +75,10 @@ class _MathUnlockDialogState extends State<_MathUnlockDialog> {
   }
 
   Future<void> _pickCorrectedStartTime(String defaultBed) async {
-    final parts = (_correctedStartHHMM ?? defaultBed).split(':').map(int.parse).toList();
+    final parts = (_correctedStartHHMM ?? defaultBed)
+        .split(':')
+        .map(int.parse)
+        .toList();
     final picked = await showTimePicker(
       context: context,
       initialTime: TimeOfDay(hour: parts[0], minute: parts[1]),
@@ -135,18 +142,14 @@ class _MathUnlockDialogState extends State<_MathUnlockDialog> {
                 Text(
                   'Pembatalan Darurat',
                   textAlign: TextAlign.center,
-                  style: Theme.of(context)
-                      .textTheme
-                      .titleLarge
+                  style: Theme.of(context).textTheme.titleLarge
                       ?.copyWith(fontSize: 19),
                 ),
                 const SizedBox(height: 4),
                 Text(
                   'Jawab soal matematika berikut untuk membatalkan sesi tidur secara sadar.',
                   textAlign: TextAlign.center,
-                  style: Theme.of(context)
-                      .textTheme
-                      .bodySmall
+                  style: Theme.of(context).textTheme.bodySmall
                       ?.copyWith(fontSize: 12),
                 ),
                 const SizedBox(height: 8),
@@ -175,17 +178,17 @@ class _MathUnlockDialogState extends State<_MathUnlockDialog> {
                 const SizedBox(height: 14),
                 DashedBorderBox(
                   borderRadius: 16,
-                  padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
+                  padding: const EdgeInsets.symmetric(
+                    vertical: 12,
+                    horizontal: 16,
+                  ),
                   child: Text(
                     session.mathQuestion,
                     textAlign: TextAlign.center,
-                    style: Theme.of(context)
-                        .textTheme
-                        .headlineMedium
-                        ?.copyWith(
-                          fontSize: 24,
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                        ),
+                    style: Theme.of(context).textTheme.headlineMedium?.copyWith(
+                      fontSize: 24,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
                   ),
                 ),
                 const SizedBox(height: 12),
@@ -206,7 +209,7 @@ class _MathUnlockDialogState extends State<_MathUnlockDialog> {
                 if (_wrongAnswer) ...[
                   const SizedBox(height: 6),
                   const Text(
-                    'Jawaban salah! Layar tetap terkunci agar kamu istirahat.',
+                    'Jawaban salah! Soal baru telah dibuat. Layar tetap terkunci agar kamu istirahat.',
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       color: SleeplyColors.dangerFg,
@@ -222,8 +225,9 @@ class _MathUnlockDialogState extends State<_MathUnlockDialog> {
                       Expanded(
                         child: SleeplyPillButton(
                           label: 'Tetap Tidur',
-                          backgroundColor:
-                              SleeplyDecorations.cardSurface(context),
+                          backgroundColor: SleeplyDecorations.cardSurface(
+                            context,
+                          ),
                           foregroundColor: SleeplyDecorations.inkColor(context),
                           onPressed: () => Navigator.of(context).pop(),
                         ),
@@ -245,7 +249,9 @@ class _MathUnlockDialogState extends State<_MathUnlockDialog> {
                     Container(
                       padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
-                        color: SleeplyColors.accentYellow.withValues(alpha: 0.25),
+                        color: SleeplyColors.accentYellow.withValues(
+                          alpha: 0.25,
+                        ),
                         borderRadius: BorderRadius.circular(14),
                         border: Border.all(
                           color: SleeplyColors.ink.withValues(alpha: 0.25),
@@ -266,9 +272,7 @@ class _MathUnlockDialogState extends State<_MathUnlockDialog> {
                             isRecordable
                                 ? 'Pilih tunda 60 menit atau batalkan sesi dengan durasi aktual $elapsedLabel yang akan disimpan ke Riwayat.'
                                 : 'Pilih tunda 60 menit atau batalkan sesi. Karena masih di bawah 15 menit, sesi ini tidak akan disimpan ke Riwayat.',
-                            style: Theme.of(context)
-                                .textTheme
-                                .bodySmall
+                            style: Theme.of(context).textTheme.bodySmall
                                 ?.copyWith(fontSize: 11),
                           ),
                         ],
@@ -279,15 +283,13 @@ class _MathUnlockDialogState extends State<_MathUnlockDialog> {
                       label: 'Tunda 60 Menit',
                       onPressed: () async {
                         await session.snoozeSleepSession60Minutes(
-                          onResumeSleepLock: widget.onResumeSleepLockAfterSnooze,
+                          onResumeSleepLock:
+                              widget.onResumeSleepLockAfterSnooze,
                         );
                         if (context.mounted) {
                           Navigator.of(context).pop();
                           widget.onExitSleepLock();
-                          showSleeplyToast(
-                            context,
-                            'Sesi ditunda 60 menit',
-                          );
+                          showSleeplyToast(context, 'Sesi ditunda 60 menit');
                         }
                       },
                     ),
@@ -301,10 +303,10 @@ class _MathUnlockDialogState extends State<_MathUnlockDialog> {
                       onPressed: () async {
                         final rec = await session
                             .cancelSessionWithActualDuration(
-                          uid: uid,
-                          historyProvider: historyProv,
-                          reportProvider: reportProv,
-                        );
+                              uid: uid,
+                              historyProvider: historyProv,
+                              reportProvider: reportProv,
+                            );
                         if (context.mounted) {
                           Navigator.of(context).pop();
                           widget.onExitSleepLock();
@@ -341,9 +343,7 @@ class _MathUnlockDialogState extends State<_MathUnlockDialog> {
                           const SizedBox(height: 2),
                           Text(
                             'Simpan durasi nyata sekarang atau koreksi jam mulai jika ketiduran lebih awal.',
-                            style: Theme.of(context)
-                                .textTheme
-                                .bodySmall
+                            style: Theme.of(context).textTheme.bodySmall
                                 ?.copyWith(fontSize: 11),
                           ),
                         ],
@@ -365,9 +365,7 @@ class _MathUnlockDialogState extends State<_MathUnlockDialog> {
                           children: [
                             Text(
                               'Jam Mulai Tidur Sebenarnya',
-                              style: Theme.of(context)
-                                  .textTheme
-                                  .bodySmall
+                              style: Theme.of(context).textTheme.bodySmall
                                   ?.copyWith(fontWeight: FontWeight.w700),
                             ),
                             const SizedBox(height: 6),
@@ -380,8 +378,9 @@ class _MathUnlockDialogState extends State<_MathUnlockDialog> {
                                   vertical: 10,
                                 ),
                                 decoration: BoxDecoration(
-                                  color:
-                                      SleeplyDecorations.cardSurface(context),
+                                  color: SleeplyDecorations.cardSurface(
+                                    context,
+                                  ),
                                   borderRadius: BorderRadius.circular(12),
                                   border: Border.all(
                                     color: SleeplyColors.ink,
@@ -393,7 +392,9 @@ class _MathUnlockDialogState extends State<_MathUnlockDialog> {
                                   style: const TextStyle(
                                     fontSize: 15,
                                     fontWeight: FontWeight.w800,
-                                    fontFeatures: [FontFeature.tabularFigures()],
+                                    fontFeatures: [
+                                      FontFeature.tabularFigures(),
+                                    ],
                                   ),
                                 ),
                               ),
@@ -419,8 +420,9 @@ class _MathUnlockDialogState extends State<_MathUnlockDialog> {
                           uid: uid,
                           historyProvider: historyProv,
                           reportProvider: reportProv,
-                          correctedStartHHMM:
-                              _showCorrectTime ? _correctedStartHHMM : null,
+                          correctedStartHHMM: _showCorrectTime
+                              ? _correctedStartHHMM
+                              : null,
                         );
                         if (context.mounted) {
                           Navigator.of(context).pop();

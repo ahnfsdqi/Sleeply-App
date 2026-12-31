@@ -9,6 +9,7 @@ import '../providers/schedule_provider.dart';
 import '../providers/settings_provider.dart';
 import '../providers/sleep_session_provider.dart';
 import '../services/audio_service.dart';
+import '../services/device_admin_service.dart';
 import '../theme/sleeply_theme.dart';
 import '../utils/date_formatters.dart';
 import '../widgets/modals/math_unlock_modal.dart';
@@ -34,6 +35,7 @@ class _SleepLockScreenState extends State<SleepLockScreen>
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
 
     WidgetsBinding.instance.addObserver(this);
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);

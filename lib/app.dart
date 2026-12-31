@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+
 import 'providers/auth_provider.dart';
 import 'providers/history_provider.dart';
 import 'providers/report_provider.dart';
 import 'providers/schedule_provider.dart';
 import 'providers/settings_provider.dart';
 import 'providers/sleep_session_provider.dart';
+import 'services/audio_service.dart';
 import 'services/device_admin_service.dart';
 import 'screens/auth_screen.dart';
 import 'screens/main_shell_screen.dart';
@@ -57,9 +59,7 @@ class _SleeplyAppState extends State<SleeplyApp> {
     });
   }
 
-  Future<void> _handleNativeSleepLockTrigger(
-    Map<String, dynamic> data,
-  ) async {
+  Future<void> _handleNativeSleepLockTrigger(Map<String, dynamic> data) async {
     if (!mounted) return;
 
     if (_currentView == _RootView.splash) {
@@ -229,7 +229,8 @@ class _SleeplyAppState extends State<SleeplyApp> {
       case _RootView.splash:
         return SplashScreen(
           onAuthenticated: () => setState(() => _currentView = _RootView.main),
-          onUnauthenticated: () => setState(() => _currentView = _RootView.auth),
+          onUnauthenticated: () =>
+              setState(() => _currentView = _RootView.auth),
           hasPendingNativeSleepLock: () => _pendingNativeSleepLock,
           onRecoverWakeAlarm: (trigger) async {
             await _deviceAdminService.clearPendingWakeAlarmTrigger();
@@ -243,14 +244,13 @@ class _SleeplyAppState extends State<SleeplyApp> {
                 .getSavedSessionForRecovery();
             if (saved != null || nativeTriggered) {
               await context.read<SleepSessionProvider>().enterSleepLock(
-                    activeSchedule:
-                        context.read<ScheduleProvider>().activeSchedule,
-                    settings: context.read<SettingsProvider>().settings,
-                    onRequestAdminPermission: () async => true,
-                    recoveredStartTime: saved != null
-                        ? DateTime.fromMillisecondsSinceEpoch(saved.startTimeMs)
-                        : null,
-                  );
+                activeSchedule: context.read<ScheduleProvider>().activeSchedule,
+                settings: context.read<SettingsProvider>().settings,
+                onRequestAdminPermission: () async => true,
+                recoveredStartTime: saved != null
+                    ? DateTime.fromMillisecondsSinceEpoch(saved.startTimeMs)
+                    : null,
+              );
               if (mounted) setState(() => _currentView = _RootView.sleepLock);
             } else {
               setState(() => _currentView = _RootView.main);
@@ -277,8 +277,7 @@ class _SleeplyAppState extends State<SleeplyApp> {
       case _RootView.sleepLock:
         return SleepLockScreen(
           onWakeTimeArrived: _triggerWakeAlarm,
-          onExitToDashboard: () =>
-              setState(() => _currentView = _RootView.main),
+          onExitToDashboard: () => _exitSleepLockSafely(),
           onResumeAfterSnooze: () => _openSleepLock(isAuto: true),
         );
     }

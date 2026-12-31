@@ -40,6 +40,9 @@ class MainActivity : FlutterActivity() {
     private val powerManager: PowerManager
         get() = getSystemService(Context.POWER_SERVICE) as PowerManager
 
+    private val activityManager: ActivityManager
+        get() = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+
     private val devicePolicyManager: DevicePolicyManager
         get() = getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
 
@@ -53,6 +56,9 @@ class MainActivity : FlutterActivity() {
         sleepLockActive = SleepLockGuardService.isSleepLockActive(this)
         if (sleepLockActive) {
             applyLockScreenFlags(true)
+            // Pada cold start / pemulihan sesi, minta lock task di onResume.
+            wasStopped = true
+            lockTaskPromptShown = false
         }
         handleLaunchIntent(intent)
     }
@@ -276,8 +282,11 @@ class MainActivity : FlutterActivity() {
         if (active) {
             SleepLockGuardService.persistActive(this, true)
             SleepLockGuardService.start(this)
+            lockTaskPromptShown = false
+            enterLockTaskMode()
         } else {
             SleepLockGuardService.persistActive(this, false)
+            exitLockTaskMode()
             SleepLockGuardService.stop(this)
         }
     }
@@ -342,9 +351,19 @@ class MainActivity : FlutterActivity() {
             )
         }
         if (show) {
-            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            window.addFlags(
+                WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or
+                    WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+                    WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON or
+                    WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD
+            )
         } else {
-            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            window.clearFlags(
+                WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or
+                    WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+                    WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON or
+                    WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD
+            )
         }
     }
 
@@ -393,8 +412,13 @@ class MainActivity : FlutterActivity() {
         super.onResume()
         isActivityForeground = true
         if (sleepLockActive) {
+            applyLockScreenFlags(true)
             SleepLockGuardService.start(this)
+            if (wasStopped) {
+                enterLockTaskMode()
+            }
         }
+        wasStopped = false
         if (pendingOverlayResult != null) {
             val pending = pendingOverlayResult
             mainHandler.postDelayed({
@@ -408,13 +432,26 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onPause() {
+        isActivityInForeground = false
         super.onPause()
         isActivityForeground = false
         reassertSleepLockNow()
     }
 
+    override fun onStop() {
+        wasStopped = true
+        isActivityInForeground = false
+        super.onStop()
+        reassertSleepLockNow()
+    }
+
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
+        if (sleepLockActive) {
+            wasStopped = true
+            // Izinkan lock task diminta ulang setelah user mencoba keluar.
+            lockTaskPromptShown = false
+        }
         reassertSleepLockNow()
     }
 
@@ -445,12 +482,14 @@ class MainActivity : FlutterActivity() {
                     devicePolicyManager.isAdminActive(adminComponent)
                 pendingAdminResult?.success(active)
                 pendingAdminResult = null
+                if (sleepLockActive) enterLockTaskMode()
             }
             requestCodeOverlayPermission -> {
                 isGuardSuspended = false
                 val granted = canDrawOverlays()
                 pendingOverlayResult?.success(granted)
                 pendingOverlayResult = null
+                if (sleepLockActive) enterLockTaskMode()
             }
         }
     }
