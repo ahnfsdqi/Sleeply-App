@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:math';
+
 import 'package:flutter/foundation.dart';
+
 import '../models/active_sleep_session.dart';
 import '../models/app_settings.dart';
 import '../models/sleep_record.dart';
@@ -43,10 +45,14 @@ class SleepSessionProvider extends ChangeNotifier {
   String? _lastAutoTriggeredMinuteKey;
   String? _lastObservedMinuteKey;
 
-  int _mathA = 14;
-  int _mathB = 8;
-  int get mathAnswer => _mathA + _mathB;
-  String get mathQuestion => '$_mathA + $_mathB = ?';
+  int _mathA = 18;
+  int _mathB = 4;
+  int _mathC = 27;
+  bool _mathUsePlus = true;
+  int get mathAnswer =>
+      _mathUsePlus ? _mathA * _mathB + _mathC : _mathA * _mathB - _mathC;
+  String get mathQuestion =>
+      '$_mathA × $_mathB ${_mathUsePlus ? '+' : '−'} $_mathC = ?';
 
   ActiveSleepSession? get activeSession => _activeSession;
   bool get isSleepLockOpen => _isSleepLockOpen;
@@ -63,7 +69,8 @@ class SleepSessionProvider extends ChangeNotifier {
     // Mulai dari menit saat ticker dibuat agar jadwal yang jam mulainya sudah
     // lewat (atau baru saja disimpan pada menit berjalan) tidak langsung
     // memicu Sleep Lock. Pemicu hanya terjadi saat menit berganti ke jam tidur.
-    _lastObservedMinuteKey = '${startedAt.year}-${startedAt.month}-'
+    _lastObservedMinuteKey =
+        '${startedAt.year}-${startedAt.month}-'
         '${startedAt.day}-${DateFormatters.formatHHMM(startedAt)}';
     _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
       notifyListeners();
@@ -79,8 +86,7 @@ class SleepSessionProvider extends ChangeNotifier {
       final active = getActiveSchedule();
       if (active == null) return;
 
-      final dayLabel =
-          SleepSchedule.allDays[(now.weekday - 1).clamp(0, 6)];
+      final dayLabel = SleepSchedule.allDays[(now.weekday - 1).clamp(0, 6)];
       if (!active.days.contains(dayLabel)) return;
 
       if (currentHM == active.bedtime &&
@@ -172,8 +178,15 @@ class SleepSessionProvider extends ChangeNotifier {
 
   void generateNewMathChallenge() {
     final rng = Random();
-    _mathA = rng.nextInt(14) + 7;
-    _mathB = rng.nextInt(11) + 5;
+    // Tingkat kesulitan menengah: perkalian dua digit kecil dikombinasikan
+    // dengan penjumlahan atau pengurangan (contoh: 18 × 4 + 27 = ?).
+    _mathA = rng.nextInt(14) + 11; // 11..24
+    _mathB = rng.nextInt(7) + 3; // 3..9
+    _mathC = rng.nextInt(41) + 10; // 10..50
+    _mathUsePlus = rng.nextBool();
+    if (!_mathUsePlus && _mathA * _mathB - _mathC < 0) {
+      _mathUsePlus = true;
+    }
   }
 
   /// BB-05 Kondisi A (< 60 menit): Tunda 60 menit (Lembur).
@@ -272,7 +285,10 @@ class SleepSessionProvider extends ChangeNotifier {
     final nowHM = DateFormatters.formatHHMM(now);
     final startHM = correctedStartHHMM ?? DateFormatters.formatHHMM(startTime);
     final totalMins = correctedStartHHMM != null
-        ? SleepValidators.calculateMinutesBetweenTimes(correctedStartHHMM, nowHM)
+        ? SleepValidators.calculateMinutesBetweenTimes(
+            correctedStartHHMM,
+            nowHM,
+          )
         : _actualMinutesBetween(startTime, now);
     final effective = SleepValidators.getEffectiveSleepDate(startTime);
 
@@ -338,9 +354,7 @@ class SleepSessionProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> snoozeWakeAlarm({
-    required VoidCallback onSnoozeExpired,
-  }) async {
+  Future<void> snoozeWakeAlarm({required VoidCallback onSnoozeExpired}) async {
     await _audioService.stopAll();
     _isWakeAlarmOpen = false;
     _wakeSnoozeTimer?.cancel();

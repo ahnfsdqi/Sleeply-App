@@ -1,6 +1,7 @@
 package id.ac.unida.sleeply.sleeply
 
 import android.app.Activity
+import android.app.ActivityManager
 import android.app.admin.DevicePolicyManager
 import android.content.ComponentName
 import android.content.Context
@@ -29,10 +30,32 @@ class MainActivity : FlutterActivity() {
     private var methodChannel: MethodChannel? = null
     private var pendingSleepLockTrigger: HashMap<String, Any?>? = null
     private var sleepLockActive = false
+    private var lockTaskPromptShown = false
+    private var lockTaskRequested = false
+    private var wasStopped = false
     private var guardSuspended = false
+        set(value) {
+            field = value
+            isGuardSuspended = value
+        }
+
+    companion object {
+        /**
+         * Status yang dibaca oleh SleepLockGuardService (foreground service)
+         * untuk watchdog anti-bypass.
+         */
+        @Volatile
+        var isActivityInForeground = false
+
+        @Volatile
+        var isGuardSuspended = false
+    }
 
     private val powerManager: PowerManager
         get() = getSystemService(Context.POWER_SERVICE) as PowerManager
+
+    private val activityManager: ActivityManager
+        get() = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
 
     private val devicePolicyManager: DevicePolicyManager
         get() = getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
@@ -45,6 +68,9 @@ class MainActivity : FlutterActivity() {
         sleepLockActive = SleepLockGuardService.isSleepLockActive(this)
         if (sleepLockActive) {
             applyLockScreenFlags(true)
+            // Pada cold start / pemulihan sesi, minta lock task di onResume.
+            wasStopped = true
+            lockTaskPromptShown = false
         }
         handleLaunchIntent(intent)
     }
@@ -190,9 +216,82 @@ class MainActivity : FlutterActivity() {
         if (active) {
             SleepLockGuardService.persistActive(this, true)
             SleepLockGuardService.start(this)
+            lockTaskPromptShown = false
+            enterLockTaskMode()
         } else {
             SleepLockGuardService.persistActive(this, false)
+            exitLockTaskMode()
             SleepLockGuardService.stop(this)
+        }
+    }
+
+    /**
+     * Mengaktifkan Screen Pinning / Kiosk Mode (Lock Task) agar tombol Home
+     * dan Recent Apps tidak dapat keluar dari SleepLockScreen selama sesi
+     * aktif. Bila aplikasi Device Owner, paket diizinkan otomatis tanpa
+     * konfirmasi; bila bukan, Android menampilkan dialog screen pinning.
+     */
+    private fun enterLockTaskMode() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return
+        if (!sleepLockActive || guardSuspended || isFinishing) return
+        try {
+            if (devicePolicyManager.isDeviceOwnerApp(packageName)) {
+                devicePolicyManager.setLockTaskPackages(
+                    adminComponent,
+                    arrayOf(packageName)
+                )
+            }
+        } catch (_: Exception) {
+            // Bukan device owner / kebijakan menolak; lanjut ke startLockTask.
+        }
+        if (!isInLockTaskMode()) {
+            // Hindari memunculkan dialog screen pinning berulang kali bila
+            // pengguna baru saja menolak/menutup dialog tersebut.
+            if (lockTaskPromptShown) return
+            lockTaskPromptShown = true
+            try {
+                startLockTask()
+                lockTaskRequested = true
+            } catch (_: Exception) {
+                lockTaskPromptShown = false
+                lockTaskRequested = false
+                // Perangkat menolak lock task; lifecycle + service watchdog
+                // tetap menjadi lapis pengaman berikutnya.
+            }
+        }
+    }
+
+    /** Mematikan Screen Pinning / Kiosk Mode saat sesi Sleep Lock berakhir. */
+    private fun exitLockTaskMode() {
+        try {
+            if (isInLockTaskMode() || lockTaskRequested) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    stopLockTask()
+                }
+            }
+        } catch (_: Exception) {
+            // Abaikan bila activity sudah tidak berada dalam mode lock task.
+        } finally {
+            lockTaskRequested = false
+        }
+    }
+
+    /**
+     * Cek status lock task dengan aman untuk semua versi Android.
+     * API 23+ memakai ActivityManager.lockTaskModeState; API lebih lama
+     * memakai ActivityManager.isInLockTaskMode (deprecated) atau state internal.
+     */
+    @Suppress("DEPRECATION")
+    private fun isInLockTaskMode(): Boolean {
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                activityManager.lockTaskModeState !=
+                    ActivityManager.LOCK_TASK_MODE_NONE
+            } else {
+                activityManager.isInLockTaskMode || lockTaskRequested
+            }
+        } catch (_: Exception) {
+            lockTaskRequested
         }
     }
 
@@ -217,9 +316,19 @@ class MainActivity : FlutterActivity() {
             )
         }
         if (show) {
-            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            window.addFlags(
+                WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or
+                    WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+                    WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON or
+                    WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD
+            )
         } else {
-            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            window.clearFlags(
+                WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or
+                    WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+                    WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON or
+                    WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD
+            )
         }
     }
 
@@ -266,9 +375,15 @@ class MainActivity : FlutterActivity() {
 
     override fun onResume() {
         super.onResume()
+        isActivityInForeground = true
         if (sleepLockActive) {
+            applyLockScreenFlags(true)
             SleepLockGuardService.start(this)
+            if (wasStopped) {
+                enterLockTaskMode()
+            }
         }
+        wasStopped = false
         if (pendingOverlayResult != null) {
             val pending = pendingOverlayResult
             mainHandler.postDelayed({
@@ -282,16 +397,40 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onPause() {
+        isActivityInForeground = false
         super.onPause()
+        reassertSleepLockNow()
+    }
+
+    override fun onStop() {
+        wasStopped = true
+        isActivityInForeground = false
+        super.onStop()
         reassertSleepLockNow()
     }
 
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
+        if (sleepLockActive) {
+            wasStopped = true
+            // Izinkan lock task diminta ulang setelah user mencoba keluar.
+            lockTaskPromptShown = false
+        }
         reassertSleepLockNow()
     }
 
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (sleepLockActive) {
+            reassertSleepLockNow()
+            return
+        }
+        @Suppress("DEPRECATION")
+        super.onBackPressed()
+    }
+
     override fun onDestroy() {
+        isActivityInForeground = false
         methodChannel?.setMethodCallHandler(null)
         methodChannel = null
         super.onDestroy()
@@ -307,12 +446,14 @@ class MainActivity : FlutterActivity() {
                     devicePolicyManager.isAdminActive(adminComponent)
                 pendingAdminResult?.success(active)
                 pendingAdminResult = null
+                if (sleepLockActive) enterLockTaskMode()
             }
             requestCodeOverlayPermission -> {
                 guardSuspended = false
                 val granted = canDrawOverlays()
                 pendingOverlayResult?.success(granted)
                 pendingOverlayResult = null
+                if (sleepLockActive) enterLockTaskMode()
             }
         }
     }

@@ -10,7 +10,10 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
 
@@ -21,11 +24,37 @@ import android.provider.Settings
  */
 class SleepLockGuardService : Service() {
     private var lockEventReceiver: BroadcastReceiver? = null
+    private val watchdogHandler = Handler(Looper.getMainLooper())
+
+    /**
+     * Watchdog periodik: bila Sleep Lock aktif, layar menyala, dan
+     * MainActivity tidak berada di foreground (mis. user menekan Home /
+     * Recent Apps), segera tarik kembali SleepLockScreen ke depan.
+     */
+    private val watchdogRunnable = object : Runnable {
+        override fun run() {
+            if (isSleepLockActive(this@SleepLockGuardService)) {
+                val canReassert = !MainActivity.isActivityInForeground &&
+                    !MainActivity.isGuardSuspended
+                if (canReassert) {
+                    val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
+                    if (pm?.isInteractive == true) {
+                        bringSleepLockToFront(
+                            applicationContext,
+                            ignoreDebounce = true
+                        )
+                    }
+                }
+            }
+            watchdogHandler.postDelayed(this, WATCHDOG_INTERVAL_MS)
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
         createNotificationChannels(this)
         registerLockEventReceiver()
+        watchdogHandler.postDelayed(watchdogRunnable, WATCHDOG_INTERVAL_MS)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -50,6 +79,7 @@ class SleepLockGuardService : Service() {
     }
 
     override fun onDestroy() {
+        watchdogHandler.removeCallbacks(watchdogRunnable)
         unregisterLockEventReceiver()
         super.onDestroy()
     }
@@ -95,6 +125,7 @@ class SleepLockGuardService : Service() {
         private const val NOTIFICATION_ID = 8501
         private const val FULLSCREEN_NOTIFICATION_ID = 8502
         private const val BRING_DEBOUNCE_MS = 350L
+        private const val WATCHDOG_INTERVAL_MS = 1000L
 
         @Volatile
         private var lastBringAt = 0L
