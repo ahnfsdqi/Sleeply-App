@@ -1,7 +1,3 @@
-bro, ternyata aplikasi "Sleeply" saya untuk fitur utamanya "Sleep Lock Screen" bisa dihindari atau keluar dari Fitur "Sleep Lock Screen" nya bro, saya mau ketika fitur "Sleep Lock Screen" nya mode ON, user tidak bisa keluar dari halaman "Sleep Lock Screen" nya kecuali user membatalkan fitur nya dengan menjawab pertanyaan matematika, sekarang buatkan saya Prompt untuk OpenCode, untuk memperbaiki fitur tersebut
-
-
-
 <div align="center">
 
 # Sleeply
