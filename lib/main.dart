@@ -33,18 +33,28 @@ Future<void> main() async {
   final audioService = SleepAudioService(itunesService);
   final deviceAdminService = DeviceAdminService();
   final notificationLogProvider = NotificationLogProvider(localCache);
-  final hasSavedActiveSession =
-      localCache.getActiveSession()?.active ?? false;
-  if (hasSavedActiveSession) {
-    await deviceAdminService.setSleepLockActive(true);
+  // Prioritaskan trigger alarm bangun native: bila aplikasi dibuka dari
+  // alarm bangun, jangan aktifkan lagi Sleep Lock/kiosk, melainkan catat sesi
+  // yang tersimpan lalu tampilkan Dashboard + banner Selamat Pagi.
+  final pendingWakeTrigger = await deviceAdminService.consumeWakeAlarmTrigger();
+  if (pendingWakeTrigger != null) {
+    deviceAdminService.stashWakeAlarmTrigger(pendingWakeTrigger);
+    await deviceAdminService.setSleepLockActive(false);
+    await deviceAdminService.disableKioskLock();
   } else {
-    // Jangan hapus status native bila aplikasi dibuka oleh alarm tidur:
-    // receiver sudah menandai sleep_lock_active dan memulai penjaga layar.
-    final pendingTrigger = await deviceAdminService.consumeSleepLockTrigger();
-    if (pendingTrigger != null) {
-      deviceAdminService.stashSleepLockTrigger(pendingTrigger);
+    final hasSavedActiveSession =
+        localCache.getActiveSession()?.active ?? false;
+    if (hasSavedActiveSession) {
+      await deviceAdminService.setSleepLockActive(true);
     } else {
-      await deviceAdminService.setSleepLockActive(false);
+      // Jangan hapus status native bila aplikasi dibuka oleh alarm tidur:
+      // receiver sudah menandai sleep_lock_active dan memulai penjaga layar.
+      final pendingTrigger = await deviceAdminService.consumeSleepLockTrigger();
+      if (pendingTrigger != null) {
+        deviceAdminService.stashSleepLockTrigger(pendingTrigger);
+      } else {
+        await deviceAdminService.setSleepLockActive(false);
+      }
     }
   }
 

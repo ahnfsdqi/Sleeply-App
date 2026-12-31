@@ -17,6 +17,9 @@ import java.util.Calendar
 object SleepLockAlarmScheduler {
     const val ACTION_BEDTIME_ALARM =
         "id.ac.unida.sleeply.sleeply.action.BEDTIME_ALARM"
+    const val ACTION_WAKE_ALARM =
+        "id.ac.unida.sleeply.sleeply.action.WAKE_ALARM"
+    const val ROUTE_WAKE_ALARM = "wake_alarm"
     const val EXTRA_SCHEDULE_ID = "schedule_id"
     const val EXTRA_SCHEDULE_TITLE = "schedule_title"
     const val EXTRA_OPEN_SLEEP_LOCK = "open_sleep_lock"
@@ -25,6 +28,8 @@ object SleepLockAlarmScheduler {
     private const val KEY_SCHEDULES = "schedules_json"
     private const val REQUEST_CODE_ALARM_BASE = 5100
     private const val REQUEST_CODE_SHOW_BASE = 7100
+    private const val REQUEST_CODE_WAKE_ALARM = 6100
+    private const val REQUEST_CODE_WAKE_SHOW = 8100
 
     data class ScheduleSpec(
         val id: String,
@@ -130,6 +135,51 @@ object SleepLockAlarmScheduler {
         }
     }
 
+    /**
+     * Menjadwalkan alarm bangun native memakai setAlarmClock tepat pada
+     * detik ke-00 jam bangun target, bahkan ketika aplikasi sudah ditutup.
+     */
+    fun scheduleWakeAlarm(
+        context: Context,
+        triggerAtMs: Long,
+        scheduleId: String?,
+        scheduleTitle: String?
+    ) {
+        val appContext = context.applicationContext
+        val alarmManager =
+            appContext.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+        if (triggerAtMs <= System.currentTimeMillis()) return
+        val operation = wakeAlarmPendingIntent(
+            appContext,
+            scheduleId,
+            scheduleTitle
+        )
+        val showIntent = wakeShowPendingIntent(
+            appContext,
+            scheduleId,
+            scheduleTitle
+        )
+        scheduleWithAlarmClock(
+            alarmManager,
+            triggerAtMs,
+            operation,
+            showIntent
+        )
+    }
+
+    fun cancelWakeAlarm(context: Context) {
+        val appContext = context.applicationContext
+        val alarmManager =
+            appContext.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+        val operation = wakeAlarmPendingIntent(appContext, null, null)
+        try {
+            alarmManager.cancel(operation)
+        } catch (_: Exception) {
+            // Abaikan.
+        }
+        operation.cancel()
+    }
+
     private fun scheduleAlarm(
         alarmManager: AlarmManager,
         context: Context,
@@ -139,9 +189,18 @@ object SleepLockAlarmScheduler {
     ) {
         // Selalu utamakan setAlarmClock agar alarm jadwal tidur terpicu tepat
         // pada detik ke-00 dan ditampilkan sebagai alarm aktif di sistem.
+        val showIntent = showSleepLockPendingIntent(context, spec)
+        scheduleWithAlarmClock(alarmManager, triggerAt, operation, showIntent)
+    }
+
+    private fun scheduleWithAlarmClock(
+        alarmManager: AlarmManager,
+        triggerAt: Long,
+        operation: PendingIntent,
+        showIntent: PendingIntent
+    ) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
             try {
-                val showIntent = showSleepLockPendingIntent(context, spec)
                 alarmManager.setAlarmClock(
                     AlarmManager.AlarmClockInfo(triggerAt, showIntent),
                     operation
@@ -261,6 +320,60 @@ object SleepLockAlarmScheduler {
         return PendingIntent.getActivity(
             context,
             REQUEST_CODE_SHOW_BASE + requestCodeFor(spec.id),
+            intent,
+            pendingIntentFlags()
+        )
+    }
+
+    fun createWakeAlarmActivityIntent(
+        context: Context,
+        scheduleId: String?,
+        scheduleTitle: String?
+    ): Intent {
+        return Intent(context, MainActivity::class.java).apply {
+            action = ACTION_WAKE_ALARM
+            addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP
+            )
+            putExtra(SleepLockGuardService.EXTRA_ROUTE, ROUTE_WAKE_ALARM)
+            putExtra(EXTRA_SCHEDULE_ID, scheduleId)
+            putExtra(EXTRA_SCHEDULE_TITLE, scheduleTitle)
+        }
+    }
+
+    private fun wakeAlarmPendingIntent(
+        context: Context,
+        scheduleId: String?,
+        scheduleTitle: String?
+    ): PendingIntent {
+        val intent = Intent(context, SleepLockAlarmReceiver::class.java).apply {
+            action = ACTION_WAKE_ALARM
+            putExtra(EXTRA_SCHEDULE_ID, scheduleId)
+            putExtra(EXTRA_SCHEDULE_TITLE, scheduleTitle)
+        }
+        return PendingIntent.getBroadcast(
+            context,
+            REQUEST_CODE_WAKE_ALARM,
+            intent,
+            pendingIntentFlags()
+        )
+    }
+
+    private fun wakeShowPendingIntent(
+        context: Context,
+        scheduleId: String?,
+        scheduleTitle: String?
+    ): PendingIntent {
+        val intent = createWakeAlarmActivityIntent(
+            context,
+            scheduleId,
+            scheduleTitle
+        )
+        return PendingIntent.getActivity(
+            context,
+            REQUEST_CODE_WAKE_SHOW,
             intent,
             pendingIntentFlags()
         )

@@ -49,6 +49,34 @@ class SleepLockAlarmReceiver : BroadcastReceiver() {
                 SleepLockAlarmScheduler.rescheduleAll(context)
             }
 
+            SleepLockAlarmScheduler.ACTION_WAKE_ALARM -> {
+                val scheduleId =
+                    intent.getStringExtra(SleepLockAlarmScheduler.EXTRA_SCHEDULE_ID)
+                val scheduleTitle =
+                    intent.getStringExtra(SleepLockAlarmScheduler.EXTRA_SCHEDULE_TITLE)
+
+                // 1) Akhiri status Sleep Lock native dan hentikan penjaga layar.
+                SleepLockGuardService.persistActive(context, false)
+                SleepLockGuardService.stop(context)
+
+                // 2) Lepaskan mode kiosk (stopLockTask) saat alarm bangun tiba.
+                MainActivity.stopKioskFromAnywhere()
+
+                // 3) Tampilkan notifikasi full-screen dan tarik MainActivity
+                //    ke depan dengan route alarm bangun agar Flutter keluar
+                //    dari SleepLockScreen ke Dashboard + memutar nada alarm.
+                SleepLockGuardService.showWakeAlarmAlert(
+                    context,
+                    scheduleId = scheduleId,
+                    scheduleTitle = scheduleTitle
+                )
+                SleepLockGuardService.bringWakeAlarmToFront(
+                    context,
+                    scheduleId = scheduleId,
+                    scheduleTitle = scheduleTitle
+                )
+            }
+
             Intent.ACTION_BOOT_COMPLETED,
             Intent.ACTION_MY_PACKAGE_REPLACED,
             "android.intent.action.QUICKBOOT_POWERON",

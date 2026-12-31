@@ -1,6 +1,7 @@
 package id.ac.unida.sleeply.sleeply
 
 import android.app.Activity
+import android.app.ActivityManager
 import android.app.admin.DevicePolicyManager
 import android.content.ComponentName
 import android.content.Context
@@ -16,6 +17,7 @@ import android.view.WindowManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.lang.ref.WeakReference
 
 class MainActivity : FlutterActivity() {
     private val channelName = "id.ac.unida.sleeply/device_admin"
@@ -28,8 +30,12 @@ class MainActivity : FlutterActivity() {
     private var pendingOverlayResult: MethodChannel.Result? = null
     private var methodChannel: MethodChannel? = null
     private var pendingSleepLockTrigger: HashMap<String, Any?>? = null
+    private var pendingWakeAlarmTrigger: HashMap<String, Any?>? = null
     private var sleepLockActive = false
-    private var guardSuspended = false
+    private var kioskActive = false
+
+    private val activityManager: ActivityManager
+        get() = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
 
     private val powerManager: PowerManager
         get() = getSystemService(Context.POWER_SERVICE) as PowerManager
@@ -42,6 +48,8 @@ class MainActivity : FlutterActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        activeInstance = WeakReference(this)
+        isActivityForeground = true
         sleepLockActive = SleepLockGuardService.isSleepLockActive(this)
         if (sleepLockActive) {
             applyLockScreenFlags(true)
@@ -57,19 +65,56 @@ class MainActivity : FlutterActivity() {
 
     /**
      * Mendeteksi intent yang membuka aplikasi dari alarm tidur/penjaga Sleep
-     * Lock, menyimpannya sebagai pending trigger untuk Flutter, lalu
-     * memberitahukan Flutter bila channel sudah siap.
+     * Lock atau alarm bangun native, menyimpannya sebagai pending trigger
+     * untuk Flutter, lalu memberitahukan Flutter bila channel sudah siap.
      */
     private fun handleLaunchIntent(intent: Intent?) {
         val target = intent ?: return
         val action = target.action
         val route = target.getStringExtra(SleepLockGuardService.EXTRA_ROUTE)
+
+        // Alarm bangun tiba dari AlarmManager native: lepaskan Sleep Lock,
+        // kiosk, dan layar kunci, lalu minta Flutter menampilkan Dashboard.
+        val wakeFromAlarm =
+            action == SleepLockAlarmScheduler.ACTION_WAKE_ALARM ||
+                route == SleepLockAlarmScheduler.ROUTE_WAKE_ALARM
+        if (wakeFromAlarm) {
+            sleepLockActive = false
+            applyLockScreenFlags(false)
+            disableKioskLockInternal()
+            SleepLockGuardService.persistActive(this, false)
+            SleepLockGuardService.stop(this)
+
+            val trigger = hashMapOf<String, Any?>(
+                "source" to "native_wake_alarm",
+                "route" to SleepLockAlarmScheduler.ROUTE_WAKE_ALARM,
+                "scheduleId" to target.getStringExtra(
+                    SleepLockAlarmScheduler.EXTRA_SCHEDULE_ID
+                ),
+                "title" to target.getStringExtra(
+                    SleepLockAlarmScheduler.EXTRA_SCHEDULE_TITLE
+                ),
+                "triggeredAtMs" to System.currentTimeMillis()
+            )
+            pendingWakeAlarmTrigger = trigger
+
+            target.action = Intent.ACTION_MAIN
+            target.removeExtra(SleepLockGuardService.EXTRA_ROUTE)
+            target.removeExtra(SleepLockAlarmScheduler.EXTRA_OPEN_SLEEP_LOCK)
+
+            val channel = methodChannel
+            if (channel != null) {
+                channel.invokeMethod("wakeAlarmTriggered", trigger)
+            }
+            return
+        }
+
         val openFromAlarm = action == SleepLockGuardService.ACTION_SHOW_SLEEP_LOCK ||
             target.getBooleanExtra(SleepLockAlarmScheduler.EXTRA_OPEN_SLEEP_LOCK, false) ||
             route == SleepLockGuardService.ROUTE_SLEEP_LOCK
         if (!openFromAlarm) return
 
-        // Izinkan Sleep Well tampil di atas keyguard, nyalakan layar, dan
+        // Izinkan Sleep Lock tampil di atas keyguard, nyalakan layar, dan
         // jaga layar tetap menyala selama Sleep Lock aktif.
         sleepLockActive = true
         applyLockScreenFlags(true)
@@ -127,7 +172,7 @@ class MainActivity : FlutterActivity() {
                             result.success(true)
                         } else {
                             pendingAdminResult = result
-                            guardSuspended = true
+                            isGuardSuspended = true
                             val intent = Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN).apply {
                                 putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, adminComponent)
                                 putExtra(
@@ -147,6 +192,47 @@ class MainActivity : FlutterActivity() {
                     "setSleepLockActive" -> {
                         val active = call.argument<Boolean>("active") ?: false
                         applySleepLockState(active)
+                        result.success(true)
+                    }
+                    "enableKioskLock" -> {
+                        result.success(enableKioskLockInternal())
+                    }
+                    "disableKioskLock" -> {
+                        disableKioskLockInternal()
+                        result.success(true)
+                    }
+                    "scheduleWakeAlarm" -> {
+                        try {
+                            val triggerAtMs =
+                                call.argument<Number>("triggerAtMs")?.toLong()
+                            if (triggerAtMs != null) {
+                                SleepLockAlarmScheduler.scheduleWakeAlarm(
+                                    this,
+                                    triggerAtMs,
+                                    call.argument<String>("scheduleId"),
+                                    call.argument<String>("scheduleTitle")
+                                )
+                            }
+                            result.success(true)
+                        } catch (e: Exception) {
+                            result.error(
+                                "SCHEDULE_WAKE_FAILED",
+                                e.message ?: "Gagal menjadwalkan alarm bangun",
+                                null
+                            )
+                        }
+                    }
+                    "cancelWakeAlarm" -> {
+                        SleepLockAlarmScheduler.cancelWakeAlarm(this)
+                        result.success(true)
+                    }
+                    "consumeWakeAlarmTrigger" -> {
+                        val trigger = pendingWakeAlarmTrigger
+                        pendingWakeAlarmTrigger = null
+                        result.success(trigger)
+                    }
+                    "clearPendingWakeAlarmTrigger" -> {
+                        pendingWakeAlarmTrigger = null
                         result.success(true)
                     }
                     "isOverlayPermissionGranted", "canDrawOverlays" -> {
@@ -197,6 +283,45 @@ class MainActivity : FlutterActivity() {
     }
 
     /**
+     * Mode kiosk (startLockTask) hanya diaktifkan selama Sleep Lock aktif.
+     * Bila aplikasi berstatus Device Admin (bukan Device Owner), Android
+     * memakai screen pinning; kegagalan tetap ditangani oleh guard service.
+     */
+    private fun enableKioskLockInternal(): Boolean {
+        if (!sleepLockActive) return false
+        return try {
+            if (devicePolicyManager.isAdminActive(adminComponent)) {
+                try {
+                    devicePolicyManager.setLockTaskPackages(
+                        adminComponent,
+                        arrayOf(packageName)
+                    )
+                } catch (_: Exception) {
+                    // Bukan Device Owner: lanjutkan ke startLockTask biasa.
+                }
+            }
+            if (activityManager.lockTaskModeState ==
+                ActivityManager.LOCK_TASK_MODE_NONE
+            ) {
+                startLockTask()
+            }
+            kioskActive = true
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun disableKioskLockInternal() {
+        try {
+            stopLockTask()
+        } catch (_: Exception) {
+            // Activity memang tidak sedang berada dalam mode lock task.
+        }
+        kioskActive = false
+    }
+
+    /**
      * Menampilkan activity di atas keyguard, menyalakan layar, dan menahan
      * layar tetap menyala selama Sleep Lock ("Sleep Well") aktif.
      */
@@ -237,7 +362,7 @@ class MainActivity : FlutterActivity() {
             return
         }
         pendingOverlayResult = result
-        guardSuspended = true
+        isGuardSuspended = true
         try {
             val intent = Intent(
                 Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
@@ -245,7 +370,7 @@ class MainActivity : FlutterActivity() {
             )
             startActivityForResult(intent, requestCodeOverlayPermission)
         } catch (_: Exception) {
-            guardSuspended = false
+            isGuardSuspended = false
             pendingOverlayResult = null
             result.success(false)
         }
@@ -256,7 +381,7 @@ class MainActivity : FlutterActivity() {
      * tarik kembali MainActivity (SleepLockScreen) ke depan tanpa jeda.
      */
     private fun reassertSleepLockNow() {
-        if (!sleepLockActive || guardSuspended || isFinishing) return
+        if (!sleepLockActive || isGuardSuspended || isFinishing) return
         if (!powerManager.isInteractive) return
         SleepLockGuardService.bringSleepLockToFront(
             this,
@@ -266,6 +391,7 @@ class MainActivity : FlutterActivity() {
 
     override fun onResume() {
         super.onResume()
+        isActivityForeground = true
         if (sleepLockActive) {
             SleepLockGuardService.start(this)
         }
@@ -274,7 +400,7 @@ class MainActivity : FlutterActivity() {
             mainHandler.postDelayed({
                 if (pendingOverlayResult === pending) {
                     pendingOverlayResult = null
-                    guardSuspended = false
+                    isGuardSuspended = false
                     pending?.success(canDrawOverlays())
                 }
             }, 350L)
@@ -283,6 +409,7 @@ class MainActivity : FlutterActivity() {
 
     override fun onPause() {
         super.onPause()
+        isActivityForeground = false
         reassertSleepLockNow()
     }
 
@@ -291,7 +418,18 @@ class MainActivity : FlutterActivity() {
         reassertSleepLockNow()
     }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus && sleepLockActive && !isGuardSuspended) {
+            reassertSleepLockNow()
+        }
+    }
+
     override fun onDestroy() {
+        if (activeInstance?.get() === this) {
+            activeInstance = null
+        }
+        isActivityForeground = false
         methodChannel?.setMethodCallHandler(null)
         methodChannel = null
         super.onDestroy()
@@ -302,17 +440,39 @@ class MainActivity : FlutterActivity() {
         super.onActivityResult(requestCode, resultCode, data)
         when (requestCode) {
             requestCodeEnableAdmin -> {
-                guardSuspended = false
+                isGuardSuspended = false
                 val active = resultCode == Activity.RESULT_OK &&
                     devicePolicyManager.isAdminActive(adminComponent)
                 pendingAdminResult?.success(active)
                 pendingAdminResult = null
             }
             requestCodeOverlayPermission -> {
-                guardSuspended = false
+                isGuardSuspended = false
                 val granted = canDrawOverlays()
                 pendingOverlayResult?.success(granted)
                 pendingOverlayResult = null
+            }
+        }
+    }
+
+    companion object {
+        /**
+         * Status untuk loop pemantau SleepLockGuardService (~300ms) dan
+         * flag untuk menahan guard sementara layar izin sistem terbuka.
+         */
+        @Volatile
+        var isActivityForeground = false
+
+        @Volatile
+        var isGuardSuspended = false
+
+        private var activeInstance: WeakReference<MainActivity>? = null
+
+        /** Dipanggil receiver alarm bangun untuk mematikan kiosk dari luar. */
+        fun stopKioskFromAnywhere() {
+            val activity = activeInstance?.get() ?: return
+            activity.runOnUiThread {
+                activity.disableKioskLockInternal()
             }
         }
     }

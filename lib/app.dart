@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'providers/auth_provider.dart';
+import 'providers/history_provider.dart';
+import 'providers/report_provider.dart';
 import 'providers/schedule_provider.dart';
 import 'providers/settings_provider.dart';
 import 'providers/sleep_session_provider.dart';
@@ -10,10 +12,10 @@ import 'screens/main_shell_screen.dart';
 import 'screens/onboarding_screen.dart';
 import 'screens/sleep_lock_screen.dart';
 import 'screens/splash_screen.dart';
-import 'screens/wake_alarm_screen.dart';
 import 'theme/sleeply_theme.dart';
 import 'widgets/modals/device_admin_modal.dart';
 import 'widgets/sleeply_toast.dart';
+import 'widgets/wake_alarm_banner.dart';
 
 enum _RootView { splash, onboarding, auth, main, sleepLock, wakeAlarm }
 
@@ -33,22 +35,25 @@ class _SleeplyAppState extends State<SleeplyApp> {
   @override
   void initState() {
     super.initState();
-    // AlarmManager native dapat memicu Sleep Lock saat aplikasi masih
-    // berjalan di latar belakang atau berada di layar lain.
+    // AlarmManager native dapat memicu Sleep Lock maupun alarm bangun saat
+    // aplikasi masih berjalan di latar belakang atau berada di layar lain.
     _deviceAdminService = context.read<DeviceAdminService>();
     _deviceAdminService.setSleepLockTriggerHandler(
-          _handleNativeSleepLockTrigger,
-        );
+      _handleNativeSleepLockTrigger,
+    );
+    _deviceAdminService.setWakeAlarmTriggerHandler(
+      _handleNativeWakeAlarmTrigger,
+    );
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       context.read<SleepSessionProvider>().startTicker(
-            getActiveSchedule: () =>
-                context.read<ScheduleProvider>().activeSchedule,
-            getSettings: () => context.read<SettingsProvider>().settings,
-            isAuthenticated: () =>
-                context.read<AuthProvider>().isAuthenticated,
-            onAutoSleepTriggered: () => _openSleepLock(isAuto: true),
-          );
+        getActiveSchedule: () =>
+            context.read<ScheduleProvider>().activeSchedule,
+        getSettings: () => context.read<SettingsProvider>().settings,
+        isAuthenticated: () => context.read<AuthProvider>().isAuthenticated,
+        onAutoSleepTriggered: () => _openSleepLock(isAuto: true),
+        onWakeTimeArrived: () => _triggerWakeAlarm(),
+      );
     });
   }
 
@@ -78,6 +83,21 @@ class _SleeplyAppState extends State<SleeplyApp> {
     await deviceAdmin.clearPendingSleepLockTrigger();
     if (!mounted) return;
     await _openSleepLock(isAuto: true);
+  }
+
+  Future<void> _handleNativeWakeAlarmTrigger(
+    Map<String, dynamic> data,
+  ) async {
+    if (!mounted) return;
+
+    if (_currentView == _RootView.splash) {
+      // SplashScreen membaca trigger alarm bangun native saat bootstrap.
+      return;
+    }
+
+    await _deviceAdminService.clearPendingWakeAlarmTrigger();
+    if (!mounted) return;
+    await _triggerWakeAlarm();
   }
 
   Future<void> _openSleepLock({bool isAuto = false}) async {
@@ -111,19 +131,56 @@ class _SleeplyAppState extends State<SleeplyApp> {
     }
   }
 
+  /// Jam bangun tiba (timer Flutter per detik atau AlarmManager native):
+  /// keluar dari SleepLockScreen ke Dashboard, hentikan musik tidur, catat
+  /// sesi, matikan kiosk, lalu bunyikan alarm bangun.
   Future<void> _triggerWakeAlarm() async {
+    if (!mounted) return;
     final schedProv = context.read<ScheduleProvider>();
     final settingsProv = context.read<SettingsProvider>();
     final sessionProv = context.read<SleepSessionProvider>();
+    final authProv = context.read<AuthProvider>();
+    final historyProv = context.read<HistoryProvider>();
+    final reportProv = context.read<ReportProvider>();
 
-    setState(() => _currentView = _RootView.wakeAlarm);
+    setState(() => _currentView = _RootView.main);
     await sessionProv.triggerWakeAlarm(
       settings: settingsProv.settings,
       activeSchedule: schedProv.activeSchedule,
+      uid: authProv.user?.uid ?? 'local-user',
+      historyProvider: historyProv,
+      reportProvider: reportProv,
       onAutoStoppedUnattended: () {
         if (mounted) setState(() => _currentView = _RootView.main);
       },
     );
+  }
+
+  Future<void> _dismissWakeAlarm() async {
+    final session = context.read<SleepSessionProvider>();
+    final durationLabel = session.lastWakeRecord?.durationLabel;
+    await session.dismissWakeAlarm();
+    if (!mounted) return;
+    setState(() => _currentView = _RootView.main);
+    showSleeplyToast(
+      context,
+      durationLabel != null
+          ? 'Alarm dimatikan • Tidur $durationLabel tercatat di Riwayat'
+          : 'Alarm dimatikan',
+    );
+  }
+
+  Future<void> _snoozeWakeAlarm() async {
+    final session = context.read<SleepSessionProvider>();
+    final minutes = session.activeWakeSnoozeMinutes;
+    await session.snoozeWakeAlarm(
+      onSnoozeExpired: () {
+        if (mounted) _triggerWakeAlarm();
+      },
+    );
+    if (!mounted) return;
+    setState(() => _currentView = _RootView.main);
+    showSleeplyToast(context, 'Alarm ditunda selama $minutes menit');
   }
 
   @override
@@ -141,6 +198,32 @@ class _SleeplyAppState extends State<SleeplyApp> {
     );
   }
 
+  Widget _buildDashboardWithWakeBanner() {
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        MainShellScreen(
+          onReplayOnboarding: () =>
+              setState(() => _currentView = _RootView.onboarding),
+          onLoggedOut: () => setState(() => _currentView = _RootView.auth),
+        ),
+        Consumer<SleepSessionProvider>(
+          builder: (context, session, _) {
+            if (!session.isWakeAlarmOpen) return const SizedBox.shrink();
+            final settings = context.watch<SettingsProvider>().settings;
+            return WakeAlarmBanner(
+              record: session.lastWakeRecord,
+              snoozeMinutes: session.activeWakeSnoozeMinutes,
+              repeatLabel: settings.repeatLabel,
+              onDismiss: _dismissWakeAlarm,
+              onSnooze: _snoozeWakeAlarm,
+            );
+          },
+        ),
+      ],
+    );
+  }
+
   Widget _buildCurrentScreen() {
     switch (_currentView) {
       case _RootView.splash:
@@ -148,6 +231,11 @@ class _SleeplyAppState extends State<SleeplyApp> {
           onAuthenticated: () => setState(() => _currentView = _RootView.main),
           onUnauthenticated: () => setState(() => _currentView = _RootView.auth),
           hasPendingNativeSleepLock: () => _pendingNativeSleepLock,
+          onRecoverWakeAlarm: (trigger) async {
+            await _deviceAdminService.clearPendingWakeAlarmTrigger();
+            if (!mounted) return;
+            await _triggerWakeAlarm();
+          },
           onRecoverSleepLock: (nativeTriggered) async {
             _pendingNativeSleepLock = false;
             final saved = context
@@ -184,11 +272,8 @@ class _SleeplyAppState extends State<SleeplyApp> {
               setState(() => _currentView = _RootView.onboarding),
         );
       case _RootView.main:
-        return MainShellScreen(
-          onReplayOnboarding: () =>
-              setState(() => _currentView = _RootView.onboarding),
-          onLoggedOut: () => setState(() => _currentView = _RootView.auth),
-        );
+      case _RootView.wakeAlarm:
+        return _buildDashboardWithWakeBanner();
       case _RootView.sleepLock:
         return SleepLockScreen(
           onWakeTimeArrived: _triggerWakeAlarm,
@@ -196,17 +281,13 @@ class _SleeplyAppState extends State<SleeplyApp> {
               setState(() => _currentView = _RootView.main),
           onResumeAfterSnooze: () => _openSleepLock(isAuto: true),
         );
-      case _RootView.wakeAlarm:
-        return WakeAlarmScreen(
-          onDismissed: () => setState(() => _currentView = _RootView.main),
-          onSnoozed: () => setState(() => _currentView = _RootView.main),
-        );
     }
   }
 
   @override
   void dispose() {
     _deviceAdminService.setSleepLockTriggerHandler(null);
+    _deviceAdminService.setWakeAlarmTriggerHandler(null);
     super.dispose();
   }
 }

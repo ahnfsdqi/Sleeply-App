@@ -10,17 +10,48 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
 
 /**
  * Foreground service yang aktif hanya selama sesi Sleep Lock berjalan.
- * Tugasnya: mendengarkan ACTION_USER_PRESENT / ACTION_SCREEN_ON dan membawa
- * kembali SleepLockScreen ("Sleep Well") ke foreground setelah HP dibuka.
+ * Tugasnya: mendengarkan ACTION_USER_PRESENT / ACTION_SCREEN_ON, memantau
+ * layar setiap ~300ms, dan membawa kembali SleepLockScreen ke foreground saat
+ * pengguna menekan Home/Recent Apps atau berpindah aplikasi.
  */
 class SleepLockGuardService : Service() {
     private var lockEventReceiver: BroadcastReceiver? = null
+    private val monitorHandler = Handler(Looper.getMainLooper())
+
+    private val monitorRunnable = object : Runnable {
+        override fun run() {
+            if (!isSleepLockActive(this@SleepLockGuardService)) {
+                stopMonitor()
+                stopSelf()
+                return
+            }
+            // Hanya tarik kembali bila activity utama tidak sedang di depan,
+            // bukan sedang membuka layar izin sistem (admin/overlay), dan
+            // layar benar-benar menyala (jangan bangunkan layar saat tidur).
+            val powerManager =
+                getSystemService(Context.POWER_SERVICE) as? PowerManager
+            val screenInteractive = powerManager?.isInteractive ?: true
+            if (!MainActivity.isActivityForeground &&
+                !MainActivity.isGuardSuspended &&
+                screenInteractive
+            ) {
+                bringSleepLockToFront(
+                    applicationContext,
+                    ignoreDebounce = false
+                )
+            }
+            monitorHandler.postDelayed(this, MONITOR_INTERVAL_MS)
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -31,10 +62,21 @@ class SleepLockGuardService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         startForeground(NOTIFICATION_ID, buildOngoingNotification(this))
         if (!isSleepLockActive(this)) {
+            stopMonitor()
             stopSelf()
             return START_NOT_STICKY
         }
+        startMonitor()
         return START_STICKY
+    }
+
+    private fun startMonitor() {
+        monitorHandler.removeCallbacks(monitorRunnable)
+        monitorHandler.postDelayed(monitorRunnable, MONITOR_INTERVAL_MS)
+    }
+
+    private fun stopMonitor() {
+        monitorHandler.removeCallbacks(monitorRunnable)
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -50,6 +92,7 @@ class SleepLockGuardService : Service() {
     }
 
     override fun onDestroy() {
+        stopMonitor()
         unregisterLockEventReceiver()
         super.onDestroy()
     }
@@ -94,7 +137,9 @@ class SleepLockGuardService : Service() {
         private const val ALERT_CHANNEL_ID = "sleeply_lock_guard_alert"
         private const val NOTIFICATION_ID = 8501
         private const val FULLSCREEN_NOTIFICATION_ID = 8502
+        private const val WAKE_NOTIFICATION_ID = 8503
         private const val BRING_DEBOUNCE_MS = 350L
+        private const val MONITOR_INTERVAL_MS = 300L
 
         @Volatile
         private var lastBringAt = 0L
@@ -156,6 +201,49 @@ class SleepLockGuardService : Service() {
                 )
             } catch (_: Exception) {
                 // Jangan pernah mengganggu alur layar kunci.
+            }
+        }
+
+        /**
+         * Notifikasi full-screen untuk alarm bangun yang tiba dari
+         * AlarmManager native.
+         */
+        fun showWakeAlarmAlert(
+            context: Context,
+            scheduleId: String? = null,
+            scheduleTitle: String? = null
+        ) {
+            try {
+                val manager =
+                    context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                createNotificationChannels(context)
+                manager.notify(
+                    WAKE_NOTIFICATION_ID,
+                    buildWakeAlarmNotification(context, scheduleId, scheduleTitle)
+                )
+            } catch (_: Exception) {
+                // Abaikan; MainActivity tetap ditarik ke depan di bawah.
+            }
+        }
+
+        /**
+         * Membawa MainActivity ke depan dengan route alarm bangun agar Flutter
+         * keluar dari SleepLockScreen ke Dashboard dan mematikan kiosk.
+         */
+        fun bringWakeAlarmToFront(
+            context: Context,
+            scheduleId: String? = null,
+            scheduleTitle: String? = null
+        ) {
+            val intent = SleepLockAlarmScheduler.createWakeAlarmActivityIntent(
+                context.applicationContext,
+                scheduleId,
+                scheduleTitle
+            )
+            try {
+                context.applicationContext.startActivity(intent)
+            } catch (_: Exception) {
+                // Notifikasi full-screen di atas tetap menjadi cadangan.
             }
         }
 
@@ -275,7 +363,7 @@ class SleepLockGuardService : Service() {
             }
             return builder
                 .setSmallIcon(R.mipmap.ic_launcher)
-                .setContentTitle("Sleep Well aktif")
+                .setContentTitle("Sleep Lock Aktif")
                 .setContentText("Layar kunci Sleeply sedang menjaga sesi tidurmu.")
                 .setContentIntent(pendingIntent)
                 .setOngoing(true)
@@ -289,22 +377,54 @@ class SleepLockGuardService : Service() {
             scheduleTitle: String? = null
         ): Notification {
             val pendingIntent = contentPendingIntent(context, scheduleId, scheduleTitle)
-            val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val builder = alertNotificationBuilder(context)
+            builder
+                .setSmallIcon(R.mipmap.ic_launcher)
+                .setContentTitle("Sleep Lock Aktif")
+                .setContentText("Ketuk untuk kembali ke Sleep Lock aktif.")
+                .setContentIntent(pendingIntent)
+                .setAutoCancel(true)
+                .setCategory(Notification.CATEGORY_ALARM)
+                .setFullScreenIntent(pendingIntent, true)
+            return builder.build()
+        }
+
+        private fun buildWakeAlarmNotification(
+            context: Context,
+            scheduleId: String? = null,
+            scheduleTitle: String? = null
+        ): Notification {
+            val intent = SleepLockAlarmScheduler.createWakeAlarmActivityIntent(
+                context,
+                scheduleId,
+                scheduleTitle
+            )
+            val flags = PendingIntent.FLAG_UPDATE_CURRENT or
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    PendingIntent.FLAG_IMMUTABLE
+                } else {
+                    0
+                }
+            val pendingIntent = PendingIntent.getActivity(context, 101, intent, flags)
+            val builder = alertNotificationBuilder(context)
+            builder
+                .setSmallIcon(R.mipmap.ic_launcher)
+                .setContentTitle("Selamat Pagi! Alarm Bangun Tiba")
+                .setContentText("Ketuk untuk mematikan alarm bangun.")
+                .setContentIntent(pendingIntent)
+                .setAutoCancel(true)
+                .setCategory(Notification.CATEGORY_ALARM)
+                .setFullScreenIntent(pendingIntent, true)
+            return builder.build()
+        }
+
+        private fun alertNotificationBuilder(context: Context): Notification.Builder {
+            return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 Notification.Builder(context, ALERT_CHANNEL_ID)
             } else {
                 @Suppress("DEPRECATION")
                 Notification.Builder(context)
             }
-            builder
-                .setSmallIcon(R.mipmap.ic_launcher)
-                .setContentTitle("Sleep Well")
-                .setContentText("Ketuk untuk kembali ke Sleep Lock aktif.")
-                .setContentIntent(pendingIntent)
-                .setAutoCancel(true)
-                .setCategory(Notification.CATEGORY_ALARM)
-                .setPriority(Notification.PRIORITY_MAX)
-                .setFullScreenIntent(pendingIntent, true)
-            return builder.build()
         }
     }
 }

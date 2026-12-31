@@ -11,17 +11,29 @@ import '../utils/wav_synthesizer.dart';
 import 'itunes_service.dart';
 
 class SleepAudioService extends ChangeNotifier {
-  SleepAudioService(this._itunesService);
+  SleepAudioService(this._itunesService) {
+    _processingStateSub = _player.processingStateStream.listen((state) {
+      // Pengaman tambahan: bila platform mengirim status completed pada track
+      // yang wajib loop penuh (LoopMode.one / setara ReleaseMode.loop),
+      // putar ulang dari awal agar musik tidur tidak pernah berhenti.
+      if (state == ProcessingState.completed && _loopCurrent && !_disposed) {
+        unawaited(_restartLoop());
+      }
+    });
+  }
 
   final ItunesService _itunesService;
 
   final AudioPlayer _player = AudioPlayer();
+
+  StreamSubscription<ProcessingState>? _processingStateSub;
 
   String? _playingId;
   String? _playingContext;
   String? _loadingContext;
 
   bool _isOfflineFallback = false;
+  bool _loopCurrent = false;
   bool _disposed = false;
 
   Timer? _fadeTimer;
@@ -136,8 +148,9 @@ class SleepAudioService extends ChangeNotifier {
 
       if (!_isCurrentOperation(operationId)) return;
 
-      // Mengatur pengulangan audio.
+      // Loop penuh selama Sleep Lock (LoopMode.one setara ReleaseMode.loop).
       await _player.setLoopMode(loop ? LoopMode.one : LoopMode.off);
+      _loopCurrent = loop;
 
       if (!_isCurrentOperation(operationId)) return;
 
@@ -208,6 +221,7 @@ class SleepAudioService extends ChangeNotifier {
       if (!_isCurrentOperation(operationId)) return;
 
       await _player.setLoopMode(loop ? LoopMode.one : LoopMode.off);
+      _loopCurrent = loop;
 
       await _player.setVolume(fadeIn ? 0.05 : 0.85);
 
@@ -267,6 +281,7 @@ class SleepAudioService extends ChangeNotifier {
       if (!_isCurrentOperation(operationId)) return;
 
       await _player.setLoopMode(loop ? LoopMode.one : LoopMode.off);
+      _loopCurrent = loop;
 
       await _player.setVolume(1.0);
 
@@ -301,11 +316,24 @@ class SleepAudioService extends ChangeNotifier {
     } catch (e) {
       if (!_isCurrentOperation(operationId)) return;
 
+      _loopCurrent = false;
       _loadingContext = null;
       _playingId = null;
       _playingContext = null;
 
       notifyListeners();
+    }
+  }
+
+  /// Mengulang track aktif dari awal bila platform berhenti di akhir lagu.
+  Future<void> _restartLoop() async {
+    if (_disposed || !_loopCurrent) return;
+    try {
+      await _player.seek(Duration.zero);
+      if (_disposed || !_loopCurrent) return;
+      unawaited(_player.play());
+    } catch (_) {
+      // Abaikan; pemutaran berikutnya akan mencoba lagi.
     }
   }
 
@@ -413,6 +441,7 @@ class SleepAudioService extends ChangeNotifier {
   Future<void> stopAll() async {
     // Membatalkan proses pemutaran yang masih berlangsung.
     _operationId++;
+    _loopCurrent = false;
 
     // Menghentikan semua timer.
     _fadeTimer?.cancel();
@@ -449,6 +478,7 @@ class SleepAudioService extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _loopCurrent = false;
 
     _operationId++;
 
@@ -462,6 +492,7 @@ class SleepAudioService extends ChangeNotifier {
     _alarmRepeatTimer = null;
     _alarmSafetyTimer = null;
 
+    unawaited(_processingStateSub?.cancel());
     unawaited(_player.dispose());
 
     super.dispose();

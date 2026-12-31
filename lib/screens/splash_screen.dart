@@ -17,12 +17,14 @@ class SplashScreen extends StatefulWidget {
     required this.onAuthenticated,
     required this.onUnauthenticated,
     required this.onRecoverSleepLock,
+    required this.onRecoverWakeAlarm,
     this.hasPendingNativeSleepLock,
   });
 
   final VoidCallback onAuthenticated;
   final VoidCallback onUnauthenticated;
   final void Function(bool nativeTriggered) onRecoverSleepLock;
+  final void Function(Map<String, dynamic> trigger) onRecoverWakeAlarm;
   final bool Function()? hasPendingNativeSleepLock;
 
   @override
@@ -79,6 +81,19 @@ class _SplashScreenState extends State<SplashScreen> {
     // trigger alarm tidur native Android (aplikasi dibuka dari keadaan mati).
     final savedSession = session.getSavedSessionForRecovery();
     final deviceAdmin = context.read<DeviceAdminService>();
+
+    // Alarm bangun native lebih diprioritaskan: keluar dari Sleep Lock dan
+    // catat sesi tidur yang sedang berjalan, bukan mengunci ulang layar.
+    final wakeTrigger =
+        await deviceAdmin.consumeWakeAlarmTrigger() ??
+        await deviceAdmin.takeStashedWakeAlarmTrigger();
+    if (wakeTrigger != null) {
+      // Buang salinan tersisa agar tidak memicu alarm bangun dua kali.
+      await deviceAdmin.takeStashedWakeAlarmTrigger();
+      widget.onRecoverWakeAlarm(wakeTrigger);
+      return;
+    }
+
     final consumedTrigger = await deviceAdmin.consumeSleepLockTrigger();
     final stashedTrigger = consumedTrigger ??
         await deviceAdmin.takeStashedSleepLockTrigger();
