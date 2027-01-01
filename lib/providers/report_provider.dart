@@ -72,6 +72,15 @@ class ReportProvider extends ChangeNotifier {
   void addLocalRecord(SleepRecord record) {
     _allRecords.insert(0, record);
     _selectedBarIndex = null;
+    // Rentang pekan bersifat mengikuti data terbaru (berakhir hari ini bila
+    // ada catatan hari ini, selain itu kemarin). Tanpa hitung ulang, catatan
+    // baru dengan tanggal efektif hari ini tidak akan tampil di grafik karena
+    // rentang lama masih berakhir kemarin.
+    if (_preset == ReportPeriodPreset.week) {
+      final range = presetRange(ReportPeriodPreset.week);
+      _startDate = range.$1;
+      _endDate = range.$2;
+    }
     notifyListeners();
   }
 

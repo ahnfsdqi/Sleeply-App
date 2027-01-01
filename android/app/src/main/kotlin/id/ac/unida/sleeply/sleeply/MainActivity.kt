@@ -198,8 +198,18 @@ class MainActivity : FlutterActivity() {
             SleepLockGuardService.stop(this)
             SleepLockGuardService.clearSleepAlertNotification(this)
 
+            // Tanpa sesi aktif/pending (alarm basi): jangan kirim trigger
+            // alarm sehingga Flutter tidak menampilkan layar alarm palsu.
+            if (snapshot == null) {
+                SleepLockGuardService.clearWakeAlertNotification(this)
+                target.action = Intent.ACTION_MAIN
+                target.removeExtra(SleepLockGuardService.EXTRA_ROUTE)
+                target.removeExtra(SleepLockAlarmScheduler.EXTRA_OPEN_SLEEP_LOCK)
+                return
+            }
+
             val limitMs =
-                (snapshot?.get("wakeLimitMs") as? Number)?.toLong() ?: 0L
+                (snapshot["wakeLimitMs"] as? Number)?.toLong() ?: 0L
             val withinWindow = limitMs <= 0L || now <= limitMs
             if (!withinWindow) {
                 // Batas repeat/snooze terlewat: jangan tampilkan alarm lagi.
@@ -207,9 +217,7 @@ class MainActivity : FlutterActivity() {
             }
 
             val trigger = HashMap<String, Any?>()
-            if (snapshot != null) {
-                trigger.putAll(snapshot)
-            }
+            trigger.putAll(snapshot)
             trigger["source"] = "native_wake_alarm"
             trigger["route"] = SleepLockAlarmScheduler.ROUTE_WAKE_ALARM
             trigger["scheduleId"] = target.getStringExtra(

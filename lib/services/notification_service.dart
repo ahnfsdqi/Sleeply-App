@@ -252,26 +252,16 @@ class NotificationService {
         }
 
         for (final dayLabel in schedule.days) {
-          final weekday = _weekdayFromLabel(dayLabel);
+          final weekday = weekdayFromLabel(dayLabel);
           if (weekday == null) continue;
 
-          var bedtimeTarget = _nextWeekdayAt(
-            weekday: weekday,
-            minuteOfDay: bedMinutes,
+          final targets = resolveScheduleTargets(
+            bedtimeWeekday: weekday,
+            bedMinutes: bedMinutes,
+            wakeMinutes: wakeMinutes,
+            reminderMinutes: settings.reminderMinutes,
             now: now,
           );
-          var reminderTarget = bedtimeTarget.subtract(
-            Duration(minutes: settings.reminderMinutes),
-          );
-
-          // Jika waktu pengingat untuk hari ini sudah lewat, jangan kirim
-          // pengingat terlambat. Jadwalkan pengulangan minggu berikutnya.
-          if (!nativeHandlesReminder && !reminderTarget.isAfter(now)) {
-            bedtimeTarget = bedtimeTarget.add(const Duration(days: 7));
-            reminderTarget = bedtimeTarget.subtract(
-              Duration(minutes: settings.reminderMinutes),
-            );
-          }
 
           final dayIndex = weekday - DateTime.monday;
           final reminderId = _scheduleNotificationId(
@@ -290,7 +280,7 @@ class NotificationService {
               body:
                   'Jadwal ${schedule.label} dimulai pukul ${schedule.bedtime}. '
                   'Siapkan diri untuk tidur.',
-              scheduledDate: reminderTarget,
+              scheduledDate: targets.reminderTarget,
               notificationDetails: _details(),
               androidScheduleMode: scheduleMode,
               matchDateTimeComponents: DateTimeComponents.dayOfWeekAndTime,
@@ -301,16 +291,6 @@ class NotificationService {
           }
 
           if (settings.wakeAlarmEnabled) {
-            final wakeDayOffset = wakeMinutes <= bedMinutes ? 1 : 0;
-            final wakeTarget = tz.TZDateTime(
-              tz.local,
-              bedtimeTarget.year,
-              bedtimeTarget.month,
-              bedtimeTarget.day + wakeDayOffset,
-              wakeMinutes ~/ 60,
-              wakeMinutes % 60,
-            );
-
             final wakeId = _scheduleNotificationId(
               schedule.id,
               dayIndex,
@@ -323,7 +303,7 @@ class NotificationService {
               body:
                   'Waktunya bangun! Alarm dijadwalkan pukul '
                   '${schedule.waketime}. Tunda ${settings.snoozeMinutes} menit.',
-              scheduledDate: wakeTarget,
+              scheduledDate: targets.wakeTarget,
               notificationDetails: _details(isAlarm: true),
               androidScheduleMode: scheduleMode,
               matchDateTimeComponents: DateTimeComponents.dayOfWeekAndTime,
@@ -346,7 +326,9 @@ class NotificationService {
     }
   }
 
-  int? _weekdayFromLabel(String label) {
+  /// Memetakan label hari jadwal (Indonesia) ke [DateTime.weekday].
+  @visibleForTesting
+  static int? weekdayFromLabel(String label) {
     switch (label.trim().toLowerCase()) {
       case 'sen':
       case 'senin':
@@ -375,7 +357,10 @@ class NotificationService {
     }
   }
 
-  tz.TZDateTime _nextWeekdayAt({
+  /// Waktu kemunculan berikutnya (tepat setelah [now]) untuk hari [weekday]
+  /// pada menit ke-[minuteOfDay] di zona waktu lokal.
+  @visibleForTesting
+  static tz.TZDateTime nextWeekdayAt({
     required int weekday,
     required int minuteOfDay,
     required tz.TZDateTime now,
@@ -391,10 +376,65 @@ class NotificationService {
     );
 
     if (!target.isAfter(now)) {
-      target = target.add(const Duration(days: 7));
+      target = tz.TZDateTime(
+        tz.local,
+        target.year,
+        target.month,
+        target.day + 7,
+        target.hour,
+        target.minute,
+      );
     }
 
     return target;
+  }
+
+  /// Menghitung target pengingat tidur dan alarm bangun secara terpisah.
+  ///
+  /// - Pengingat: `bedtime - reminderMinutes`; bila untuk kemunculan terdekat
+  ///   waktunya sudah lewat, dijadwalkan pada minggu berikutnya.
+  /// - Alarm bangun: kemunculan berikutnya dari jam bangun (hari bangun
+  ///   mengikuti hari waktu tidur; `+1` hari bila jam bangun <= jam tidur),
+  ///   sehingga alarm tetap terjadwal walau jam tidur hari ini sudah lewat
+  ///   dan jam bangun lewat tengah malam masih di depan.
+  @visibleForTesting
+  static ({tz.TZDateTime reminderTarget, tz.TZDateTime wakeTarget})
+      resolveScheduleTargets({
+    required int bedtimeWeekday,
+    required int bedMinutes,
+    required int wakeMinutes,
+    required int reminderMinutes,
+    required tz.TZDateTime now,
+  }) {
+    final bedtimeTarget = nextWeekdayAt(
+      weekday: bedtimeWeekday,
+      minuteOfDay: bedMinutes,
+      now: now,
+    );
+
+    var reminderTarget = bedtimeTarget.subtract(
+      Duration(minutes: reminderMinutes),
+    );
+    if (!reminderTarget.isAfter(now)) {
+      reminderTarget = tz.TZDateTime(
+        tz.local,
+        reminderTarget.year,
+        reminderTarget.month,
+        reminderTarget.day + 7,
+        reminderTarget.hour,
+        reminderTarget.minute,
+      );
+    }
+
+    final wakeDayOffset = wakeMinutes <= bedMinutes ? 1 : 0;
+    final wakeWeekday = ((bedtimeWeekday - 1 + wakeDayOffset) % 7) + 1;
+    final wakeTarget = nextWeekdayAt(
+      weekday: wakeWeekday,
+      minuteOfDay: wakeMinutes,
+      now: now,
+    );
+
+    return (reminderTarget: reminderTarget, wakeTarget: wakeTarget);
   }
 
   int _scheduleNotificationId(

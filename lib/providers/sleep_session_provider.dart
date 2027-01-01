@@ -143,7 +143,9 @@ class SleepSessionProvider extends ChangeNotifier {
     final effective = SleepValidators.getEffectiveSleepDate(start);
     return SleepRecord(
       id: 'hist-${end.millisecondsSinceEpoch}',
-      timestamp: effective.millisecondsSinceEpoch,
+      // Simpan waktu mulai apa adanya; tanggal efektif (cutoff 04:00) dihitung
+      // sekali oleh konsumen (riwayat/laporan) agar tidak bergeser dua hari.
+      timestamp: start.millisecondsSinceEpoch,
       dateLabel: DateFormatters.formatRecordDateLabel(effective),
       shortDay: DateFormatters.shortWeekday(effective),
       bedtime: DateFormatters.formatHHMM(start),
@@ -469,7 +471,7 @@ class SleepSessionProvider extends ChangeNotifier {
       final effective = SleepValidators.getEffectiveSleepDate(startTime);
       record = SleepRecord(
         id: 'hist-${now.millisecondsSinceEpoch}',
-        timestamp: effective.millisecondsSinceEpoch,
+        timestamp: startTime.millisecondsSinceEpoch,
         dateLabel: DateFormatters.formatRecordDateLabel(effective),
         shortDay: DateFormatters.shortWeekday(effective),
         bedtime: DateFormatters.formatHHMM(startTime),
@@ -524,7 +526,7 @@ class SleepSessionProvider extends ChangeNotifier {
 
     final record = SleepRecord(
       id: 'hist-${now.millisecondsSinceEpoch}',
-      timestamp: effective.millisecondsSinceEpoch,
+      timestamp: startTime.millisecondsSinceEpoch,
       dateLabel: DateFormatters.formatRecordDateLabel(effective),
       shortDay: DateFormatters.shortWeekday(effective),
       bedtime: startHM,

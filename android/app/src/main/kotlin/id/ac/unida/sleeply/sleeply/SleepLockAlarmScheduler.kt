@@ -224,7 +224,7 @@ object SleepLockAlarmScheduler {
      * Menghitung waktu pengingat tepat `waktu_tidur - reminderMinutes` detik
      * ke-00 pada hari aktif berikutnya.
      */
-    private fun nextReminderTriggerAt(
+    internal fun nextReminderTriggerAt(
         spec: ScheduleSpec,
         now: Long,
         reminderMinutes: Int
@@ -246,7 +246,10 @@ object SleepLockAlarmScheduler {
         }
         val leadMs = reminderMinutes * 60_000L
 
-        for (offset in 0..7) {
+        // 0..8: bila `now` tepat sama dengan waktu pengingat hari ini, offset
+        // 0..7 tidak menghasilkan trigger > now untuk jadwal mingguan; offset
+        // 8 menemukan kemunculan minggu berikutnya pada hari yang sama.
+        for (offset in 0..8) {
             val bedtimeCalendar = Calendar.getInstance().apply {
                 timeInMillis = now
                 add(Calendar.DAY_OF_YEAR, offset)
@@ -589,7 +592,7 @@ object SleepLockAlarmScheduler {
         )
     }
 
-    private fun nextTriggerAt(spec: ScheduleSpec, now: Long): Long? {
+    internal fun nextTriggerAt(spec: ScheduleSpec, now: Long): Long? {
         val parts = spec.bedtime.split(":")
         if (parts.size != 2) return null
         val hour = parts[0].trim().toIntOrNull() ?: return null

@@ -38,7 +38,6 @@ class SleepAudioService extends ChangeNotifier {
 
   Timer? _fadeTimer;
   Timer? _previewStopTimer;
-  Timer? _alarmRepeatTimer;
   Timer? _alarmSafetyTimer;
 
   int _operationId = 0;
@@ -256,7 +255,12 @@ class SleepAudioService extends ChangeNotifier {
   // ============================================================
 
   /// Memutar nada alarm bangun.
-  /// Mendukung pengulangan 3x, 5x, atau safety cap 60 menit.
+  ///
+  /// Saat [loop] aktif, nada berbunyi terus-menerus sampai pengguna mematikan
+  /// alarm (atau musik dihentikan lewat [stopAll]); `repeatCount` adalah
+  /// jumlah snooze yang dikelola `SleepSessionProvider` (batas
+  /// `wakeTarget + repeatCount * snoozeMinutes`), bukan jumlah putar nada.
+  /// Pengaman terakhir: alarm berhenti otomatis setelah 60 menit.
   Future<void> playWakeAlarm(
     WakeAlarmTone tone, {
     required String context,
@@ -348,32 +352,17 @@ class SleepAudioService extends ChangeNotifier {
     required int operationId,
     VoidCallback? onAutoStopUnattended,
   }) {
-    final maxCycles = repeatCount == '3' ? 3 : (repeatCount == '5' ? 5 : null);
+    // Alarm yang sedang berbunyi TIDAK boleh berhenti sendiri setelah
+    // beberapa siklus nada: pengguna harus mematikannya (atau menjeda lewat
+    // snooze). Batas repeat/snooze dihitung oleh SleepSessionProvider.
+    // `tone` dan `repeatCount` dipertahankan untuk kompatibilitas signature.
+    assert(tone.cycleMs > 0);
+    debugPrint(
+      'SleepAudioService: alarm loop aktif (repeatCount=$repeatCount), '
+      'berbunyi sampai dimatikan atau safety cap 60 menit.',
+    );
 
-    if (maxCycles != null) {
-      var ringCycles = 1;
-
-      _alarmRepeatTimer = Timer.periodic(Duration(milliseconds: tone.cycleMs), (
-        timer,
-      ) {
-        if (!_isCurrentOperation(operationId) || _playingContext != context) {
-          timer.cancel();
-          return;
-        }
-
-        ringCycles++;
-
-        if (ringCycles > maxCycles) {
-          timer.cancel();
-
-          unawaited(stopAll());
-
-          onAutoStopUnattended?.call();
-        }
-      });
-    }
-
-    // Pengaman maksimal 60 menit.
+    // Pengaman terakhir: hentikan alarm tanpa disentuh setelah 60 menit.
     _alarmSafetyTimer = Timer(const Duration(minutes: 60), () {
       if (_isCurrentOperation(operationId) && _playingContext == context) {
         unawaited(stopAll());
@@ -446,12 +435,10 @@ class SleepAudioService extends ChangeNotifier {
     // Menghentikan semua timer.
     _fadeTimer?.cancel();
     _previewStopTimer?.cancel();
-    _alarmRepeatTimer?.cancel();
     _alarmSafetyTimer?.cancel();
 
     _fadeTimer = null;
     _previewStopTimer = null;
-    _alarmRepeatTimer = null;
     _alarmSafetyTimer = null;
 
     // Reset status pemutaran.
@@ -484,12 +471,10 @@ class SleepAudioService extends ChangeNotifier {
 
     _fadeTimer?.cancel();
     _previewStopTimer?.cancel();
-    _alarmRepeatTimer?.cancel();
     _alarmSafetyTimer?.cancel();
 
     _fadeTimer = null;
     _previewStopTimer = null;
-    _alarmRepeatTimer = null;
     _alarmSafetyTimer = null;
 
     unawaited(_processingStateSub?.cancel());

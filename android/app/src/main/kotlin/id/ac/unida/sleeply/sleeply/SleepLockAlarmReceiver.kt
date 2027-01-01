@@ -106,15 +106,25 @@ class SleepLockAlarmReceiver : BroadcastReceiver() {
                 MainActivity.stopKioskFromAnywhere()
                 SleepLockGuardService.clearSleepAlertNotification(context)
 
+                // Tanpa sesi aktif/pending (mis. alarm basi setelah sesi
+                // sudah ditutup): jangan picu alarm atau buka layar alarm.
+                if (snapshot == null) {
+                    SleepLockGuardService.clearWakeAlertNotification(context)
+                    return
+                }
+
                 // 3) Batasi alarm sesuai repeat/snooze:
                 //    batas = wakeTarget + repeatCount * snoozeInterval.
                 //    Bila sudah terlewat, JANGAN bunyikan alarm atau tampilkan
-                //    layar alarm/lockscreen lagi.
+                //    layar alarm/lockscreen lagi; selesaikan sesi pending
+                //    dengan waktu sekarang dan tampilkan ringkasan saja.
                 val limitMs =
-                    (snapshot?.get("wakeLimitMs") as? Number)?.toLong() ?: 0L
+                    (snapshot["wakeLimitMs"] as? Number)?.toLong() ?: 0L
                 val withinWindow = limitMs <= 0L || now <= limitMs
                 if (!withinWindow) {
                     SleepLockGuardService.clearWakeAlertNotification(context)
+                    SleepLockGuardService.markUserPresentIfPending(context, now)
+                    SleepLockGuardService.bringWakeSummaryToFront(context)
                     return
                 }
 
