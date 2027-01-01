@@ -4,9 +4,12 @@ import 'package:provider/provider.dart';
 
 import '../providers/auth_provider.dart';
 import '../providers/history_provider.dart';
+import '../providers/notification_log_provider.dart';
 import '../providers/report_provider.dart';
 import '../providers/schedule_provider.dart';
 import '../providers/settings_provider.dart';
+import '../providers/sleep_session_provider.dart';
+import '../services/device_admin_service.dart';
 import '../theme/sleeply_decorations.dart';
 import '../theme/sleeply_theme.dart';
 import '../utils/sleep_validators.dart';
@@ -52,12 +55,40 @@ class _AuthScreenState extends State<AuthScreen> {
 
     if (uid == null) return;
 
-    final settings = context.read<SettingsProvider>().settings;
+    final settingsProv = context.read<SettingsProvider>();
+    final settings = settingsProv.settings;
+    final scheduleProvider = context.read<ScheduleProvider>();
+    final historyProvider = context.read<HistoryProvider>();
+    final reportProvider = context.read<ReportProvider>();
+    final notificationLogs = context.read<NotificationLogProvider>();
+    final sessionProvider = context.read<SleepSessionProvider>();
+    final deviceAdmin = context.read<DeviceAdminService>();
+
+    // Pastikan seluruh state memori akun sebelumnya benar-benar bersih
+    // sebelum data akun yang baru dimuat.
+    historyProvider.reset();
+    reportProvider.reset();
+    await scheduleProvider.reset(settings: settings);
+    notificationLogs.resetMemory();
+    await sessionProvider.resetForAccount();
+
+    notificationLogs.loadForUser(uid);
+    final pendingReminderLogs =
+        await deviceAdmin.consumePendingBedtimeReminderLogs();
+    for (final item in pendingReminderLogs) {
+      final ts = (item['timestampMs'] as num?)?.toInt() ?? 0;
+      await notificationLogs.logBedtimeReminder(
+        reminderMinutes: (item['reminderMinutes'] as num?)?.toInt(),
+        bedtime: item['bedtime'] as String?,
+        message: item['message'] as String?,
+        at: ts > 0 ? DateTime.fromMillisecondsSinceEpoch(ts) : null,
+      );
+    }
 
     await Future.wait([
-      context.read<ScheduleProvider>().loadSchedules(uid, settings),
-      context.read<HistoryProvider>().loadInitial(uid),
-      context.read<ReportProvider>().loadReportData(uid),
+      scheduleProvider.loadSchedules(uid, settings),
+      historyProvider.loadInitial(uid),
+      reportProvider.loadReportData(uid),
     ]);
 
     if (mounted) widget.onAuthSuccess();

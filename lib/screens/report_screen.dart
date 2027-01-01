@@ -26,6 +26,7 @@ class ReportScreen extends StatelessWidget {
 
     final records = reportProv.periodRecordsChronological;
     final summary = reportProv.summaryForPeriod(goal);
+    final hasData = summary.totalDays > 0 && records.isNotEmpty;
     final (totalLabel, chartTitle) = reportProv.periodMeta;
     final selectedIdx = reportProv.selectedBarIndex;
     final selectedRecord =
@@ -120,11 +121,11 @@ class ReportScreen extends StatelessWidget {
                       ),
                       const SizedBox(height: 8),
                       Text(
-                        summary.longestRecord != null
+                        hasData && summary.longestRecord != null
                             ? DateFormatters.formatHoursAsHM(
                                 summary.longestRecord!.durationHours,
                               )
-                            : '0j 0m',
+                            : '-',
                         style: Theme.of(context)
                             .textTheme
                             .headlineMedium
@@ -195,11 +196,11 @@ class ReportScreen extends StatelessWidget {
                       ),
                       const SizedBox(height: 8),
                       Text(
-                        summary.shortestRecord != null
+                        hasData && summary.shortestRecord != null
                             ? DateFormatters.formatHoursAsHM(
                                 summary.shortestRecord!.durationHours,
                               )
-                            : '0j 0m',
+                            : '-',
                         style: Theme.of(context)
                             .textTheme
                             .headlineMedium
@@ -234,27 +235,27 @@ class ReportScreen extends StatelessWidget {
                 Expanded(
                   child: _StatColumn(
                     label: 'Rata-Rata',
-                    value: summary.totalDays == 0
-                        ? '0j 0m'
-                        : DateFormatters.formatHoursAsHM(summary.averageHours),
+                    value: hasData
+                        ? DateFormatters.formatHoursAsHM(summary.averageHours)
+                        : '-',
                     valueColor: SleeplyColors.accentBlue,
                   ),
                 ),
                 Expanded(
                   child: _StatColumn(
                     label: totalLabel,
-                    value: summary.totalDays == 0
-                        ? '0j 0m'
-                        : DateFormatters.formatHoursAsHM(summary.totalHours),
+                    value: hasData
+                        ? DateFormatters.formatHoursAsHM(summary.totalHours)
+                        : '-',
                     valueColor: SleeplyColors.deepPurple,
                   ),
                 ),
                 Expanded(
                   child: _StatColumn(
                     label: 'Capai Target',
-                    value: summary.totalDays == 0
-                        ? '0% (0 / 0)'
-                        : '${summary.targetDays} / ${summary.totalDays} Hari',
+                    value: hasData
+                        ? '${summary.targetDays} / ${summary.totalDays} Hari'
+                        : '-',
                     valueColor: SleeplyColors.primary,
                   ),
                 ),
@@ -341,7 +342,7 @@ class ReportScreen extends StatelessWidget {
                       Text(
                         selectedRecord != null
                             ? selectedRecord.durationLabel
-                            : (records.isEmpty ? '0j 0m (0%)' : '--'),
+                            : (hasData ? '--' : '-'),
                         style: TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w800,

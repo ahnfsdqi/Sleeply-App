@@ -15,6 +15,39 @@ class SleepLockAlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         val action = intent?.action ?: return
         when (action) {
+            SleepLockAlarmScheduler.ACTION_BEDTIME_REMINDER -> {
+                val scheduleId =
+                    intent.getStringExtra(SleepLockAlarmScheduler.EXTRA_SCHEDULE_ID)
+                val scheduleTitle =
+                    intent.getStringExtra(SleepLockAlarmScheduler.EXTRA_SCHEDULE_TITLE)
+                val bedtime = intent.getStringExtra(
+                    SleepLockAlarmScheduler.EXTRA_BEDTIME
+                ) ?: SleepLockAlarmScheduler.readStoredBedtime(context, scheduleId)
+                val reminderMinutes = intent.getIntExtra(
+                    SleepLockAlarmScheduler.EXTRA_REMINDER_MINUTES,
+                    SleepLockAlarmScheduler.readStoredReminderMinutes(context)
+                )
+                val now = System.currentTimeMillis()
+                val message = SleepLockGuardService.showBedtimeReminderAlert(
+                    context,
+                    scheduleId = scheduleId,
+                    scheduleTitle = scheduleTitle,
+                    reminderMinutes = reminderMinutes,
+                    bedtime = bedtime
+                )
+                val logData = SleepLockGuardService.recordBedtimeReminderLog(
+                    context,
+                    scheduleId = scheduleId,
+                    reminderMinutes = reminderMinutes,
+                    bedtime = bedtime,
+                    message = message,
+                    timestampMs = now
+                )
+                MainActivity.dispatchBedtimeReminderLogged(logData)
+                // Siapkan pengingat & alarm tidur untuk jadwal berikutnya.
+                SleepLockAlarmScheduler.rescheduleAll(context)
+            }
+
             SleepLockAlarmScheduler.ACTION_BEDTIME_ALARM -> {
                 val scheduleId =
                     intent.getStringExtra(SleepLockAlarmScheduler.EXTRA_SCHEDULE_ID)

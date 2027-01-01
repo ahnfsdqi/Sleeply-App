@@ -17,6 +17,8 @@ import java.util.Calendar
 object SleepLockAlarmScheduler {
     const val ACTION_BEDTIME_ALARM =
         "id.ac.unida.sleeply.sleeply.action.BEDTIME_ALARM"
+    const val ACTION_BEDTIME_REMINDER =
+        "id.ac.unida.sleeply.sleeply.action.BEDTIME_REMINDER"
     const val ACTION_WAKE_ALARM =
         "id.ac.unida.sleeply.sleeply.action.WAKE_ALARM"
     const val ROUTE_WAKE_ALARM = "wake_alarm"
@@ -26,11 +28,18 @@ object SleepLockAlarmScheduler {
     const val EXTRA_SCHEDULE_ID = "schedule_id"
     const val EXTRA_SCHEDULE_TITLE = "schedule_title"
     const val EXTRA_OPEN_SLEEP_LOCK = "open_sleep_lock"
+    const val EXTRA_REMINDER_MINUTES = "reminder_minutes"
+    const val EXTRA_BEDTIME = "bedtime"
 
     private const val PREFS_NAME = "sleeply_alarm_schedules"
     private const val KEY_SCHEDULES = "schedules_json"
+    private const val KEY_REMINDER_MINUTES = "reminder_minutes"
+    private const val KEY_NOTIFICATIONS_ENABLED = "notifications_enabled"
+    private const val KEY_UID = "uid"
     private const val REQUEST_CODE_ALARM_BASE = 5100
     private const val REQUEST_CODE_SHOW_BASE = 7100
+    private const val REQUEST_CODE_REMINDER_BASE = 5600
+    private const val REQUEST_CODE_REMINDER_SHOW_BASE = 8600
     private const val REQUEST_CODE_WAKE_ALARM = 6100
     private const val REQUEST_CODE_WAKE_SHOW = 8100
 
@@ -42,7 +51,13 @@ object SleepLockAlarmScheduler {
         val active: Boolean
     )
 
-    fun syncSchedules(context: Context, rawSchedules: List<Map<String, Any?>>) {
+    fun syncSchedules(
+        context: Context,
+        rawSchedules: List<Map<String, Any?>>,
+        reminderMinutes: Int = 15,
+        notificationsEnabled: Boolean = true,
+        uid: String? = null
+    ) {
         val appContext = context.applicationContext
         val specs = rawSchedules.mapNotNull { map ->
             val id = (map["id"] as? String)?.trim().orEmpty()
@@ -63,6 +78,12 @@ object SleepLockAlarmScheduler {
         val previous = readSchedules(appContext)
         cancelAlarms(appContext, previous)
         saveSchedules(appContext, specs)
+        saveSettings(
+            appContext,
+            reminderMinutes = reminderMinutes.coerceIn(0, 240),
+            notificationsEnabled = notificationsEnabled,
+            uid = uid
+        )
         scheduleAll(appContext, specs)
     }
 
@@ -71,6 +92,46 @@ object SleepLockAlarmScheduler {
         val specs = readSchedules(appContext)
         cancelAlarms(appContext, specs)
         scheduleAll(appContext, specs)
+    }
+
+    private fun saveSettings(
+        context: Context,
+        reminderMinutes: Int,
+        notificationsEnabled: Boolean,
+        uid: String?
+    ) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putInt(KEY_REMINDER_MINUTES, reminderMinutes)
+            .putBoolean(KEY_NOTIFICATIONS_ENABLED, notificationsEnabled)
+            .putString(KEY_UID, uid)
+            .apply()
+    }
+
+    private fun reminderMinutes(context: Context): Int {
+        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getInt(KEY_REMINDER_MINUTES, 15)
+            .coerceIn(0, 240)
+    }
+
+    private fun notificationsEnabled(context: Context): Boolean {
+        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(KEY_NOTIFICATIONS_ENABLED, true)
+    }
+
+    fun currentUid(context: Context): String? {
+        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_UID, null)
+    }
+
+    fun readStoredReminderMinutes(context: Context): Int {
+        return reminderMinutes(context)
+    }
+
+    fun readStoredBedtime(context: Context, scheduleId: String?): String {
+        if (scheduleId.isNullOrEmpty()) return "--:--"
+        val spec = readSchedules(context).firstOrNull { it.id == scheduleId }
+        return spec?.bedtime ?: "--:--"
     }
 
     private fun saveSchedules(context: Context, specs: List<ScheduleSpec>) {
@@ -130,12 +191,79 @@ object SleepLockAlarmScheduler {
         val alarmManager =
             context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
         val now = System.currentTimeMillis()
+        val reminderMins = reminderMinutes(context)
+        val allowReminder = notificationsEnabled(context) && reminderMins > 0
         for (spec in specs) {
             if (!spec.active) continue
-            val triggerAt = nextTriggerAt(spec, now) ?: continue
-            val operation = alarmPendingIntent(context, spec)
-            scheduleAlarm(alarmManager, context, spec, triggerAt, operation)
+            val triggerAt = nextTriggerAt(spec, now)
+            if (triggerAt != null) {
+                val operation = alarmPendingIntent(context, spec)
+                scheduleAlarm(alarmManager, context, spec, triggerAt, operation)
+            }
+            if (allowReminder) {
+                val reminderAt = nextReminderTriggerAt(spec, now, reminderMins)
+                if (reminderAt != null) {
+                    val reminderOperation = reminderPendingIntent(
+                        context,
+                        spec,
+                        reminderMins
+                    )
+                    val reminderShow = reminderShowPendingIntent(context, spec)
+                    scheduleWithAlarmClock(
+                        alarmManager,
+                        reminderAt,
+                        reminderOperation,
+                        reminderShow
+                    )
+                }
+            }
         }
+    }
+
+    /**
+     * Menghitung waktu pengingat tepat `waktu_tidur - reminderMinutes` detik
+     * ke-00 pada hari aktif berikutnya.
+     */
+    private fun nextReminderTriggerAt(
+        spec: ScheduleSpec,
+        now: Long,
+        reminderMinutes: Int
+    ): Long? {
+        if (reminderMinutes <= 0) return null
+        val parts = spec.bedtime.split(":")
+        if (parts.size != 2) return null
+        val hour = parts[0].trim().toIntOrNull() ?: return null
+        val minute = parts[1].trim().toIntOrNull() ?: return null
+        if (hour !in 0..23 || minute !in 0..59) return null
+
+        val normalizedDays = spec.days
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+        val activeDays = if (normalizedDays.isEmpty()) {
+            listOf("Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min")
+        } else {
+            normalizedDays
+        }
+        val leadMs = reminderMinutes * 60_000L
+
+        for (offset in 0..7) {
+            val bedtimeCalendar = Calendar.getInstance().apply {
+                timeInMillis = now
+                add(Calendar.DAY_OF_YEAR, offset)
+                set(Calendar.HOUR_OF_DAY, hour)
+                set(Calendar.MINUTE, minute)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+            }
+            // Label hari mengikuti hari waktu tidur (bukan hari kalender
+            // pengingat, yang bisa jatuh sehari sebelumnya untuk jadwal lewat
+            // tengah malam).
+            val dayLabel = dayLabel(bedtimeCalendar.get(Calendar.DAY_OF_WEEK))
+            if (!activeDays.contains(dayLabel)) continue
+            val triggerAt = bedtimeCalendar.timeInMillis - leadMs
+            if (triggerAt > now) return triggerAt
+        }
+        return null
     }
 
     /**
@@ -193,7 +321,12 @@ object SleepLockAlarmScheduler {
         // Selalu utamakan setAlarmClock agar alarm jadwal tidur terpicu tepat
         // pada detik ke-00 dan ditampilkan sebagai alarm aktif di sistem.
         val showIntent = showSleepLockPendingIntent(context, spec)
-        scheduleWithAlarmClock(alarmManager, triggerAt, operation, showIntent)
+        scheduleWithAlarmClock(
+            alarmManager,
+            triggerAt,
+            operation,
+            showIntent
+        )
     }
 
     private fun scheduleWithAlarmClock(
@@ -263,6 +396,7 @@ object SleepLockAlarmScheduler {
     private fun cancelAlarms(context: Context, specs: List<ScheduleSpec>) {
         val alarmManager =
             context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+        val reminderMins = reminderMinutes(context)
         for (spec in specs) {
             val operation = alarmPendingIntent(context, spec)
             try {
@@ -271,6 +405,67 @@ object SleepLockAlarmScheduler {
                 // Abaikan.
             }
             operation.cancel()
+            // Batalkan juga alarm pengingat (kode request berbeda, jadi
+            // harus memakai PendingIntent dengan extra yang sama persis).
+            val reminderOperation =
+                reminderPendingIntent(context, spec, reminderMins)
+            try {
+                alarmManager.cancel(reminderOperation)
+            } catch (_: Exception) {
+                // Abaikan.
+            }
+            reminderOperation.cancel()
+        }
+    }
+
+    private fun reminderPendingIntent(
+        context: Context,
+        spec: ScheduleSpec,
+        reminderMinutes: Int
+    ): PendingIntent {
+        val intent = Intent(context, SleepLockAlarmReceiver::class.java).apply {
+            action = ACTION_BEDTIME_REMINDER
+            putExtra(EXTRA_SCHEDULE_ID, spec.id)
+            putExtra(EXTRA_SCHEDULE_TITLE, spec.label)
+            putExtra(EXTRA_BEDTIME, spec.bedtime)
+            putExtra(EXTRA_REMINDER_MINUTES, reminderMinutes)
+        }
+        return PendingIntent.getBroadcast(
+            context,
+            REQUEST_CODE_REMINDER_BASE + requestCodeFor(spec.id),
+            intent,
+            pendingIntentFlags()
+        )
+    }
+
+    private fun reminderShowPendingIntent(
+        context: Context,
+        spec: ScheduleSpec
+    ): PendingIntent {
+        val intent = Intent(context, MainActivity::class.java).apply {
+            addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP
+            )
+            putExtra(EXTRA_SCHEDULE_ID, spec.id)
+            putExtra(EXTRA_SCHEDULE_TITLE, spec.label)
+        }
+        return PendingIntent.getActivity(
+            context,
+            REQUEST_CODE_REMINDER_SHOW_BASE + requestCodeFor(spec.id),
+            intent,
+            pendingIntentFlags()
+        )
+    }
+
+    fun createOpenAppActivityIntent(context: Context): Intent {
+        return Intent(context, MainActivity::class.java).apply {
+            addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP
+            )
         }
     }
 

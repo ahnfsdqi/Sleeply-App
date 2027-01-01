@@ -16,6 +16,8 @@ import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
+import org.json.JSONArray
+import org.json.JSONObject
 
 /**
  * Foreground service yang aktif hanya selama sesi Sleep Lock berjalan.
@@ -151,14 +153,18 @@ class SleepLockGuardService : Service() {
         private const val KEY_PENDING_WAKE_LIMIT = "pending_sleep_wake_limit_ms"
         private const val KEY_PENDING_SCHEDULE_ID = "pending_sleep_schedule_id"
         private const val KEY_PENDING_USER_PRESENT = "pending_sleep_user_present_ms"
+        private const val KEY_PENDING_REMINDER_LOGS =
+            "pending_bedtime_reminder_logs"
 
         private const val ACTION_START =
             "id.ac.unida.sleeply.sleeply.action.START_LOCK_GUARD"
         private const val CHANNEL_ID = "sleeply_lock_guard"
         private const val ALERT_CHANNEL_ID = "sleeply_lock_guard_alert"
+        const val BEDTIME_REMINDER_CHANNEL_ID = "sleeply_bedtime_reminder_v2"
         private const val NOTIFICATION_ID = 8501
         private const val FULLSCREEN_NOTIFICATION_ID = 8502
         private const val WAKE_NOTIFICATION_ID = 8503
+        private const val REMINDER_NOTIFICATION_ID = 8504
         private const val BRING_DEBOUNCE_MS = 350L
         private const val MONITOR_INTERVAL_MS = 300L
 
@@ -443,6 +449,168 @@ class SleepLockGuardService : Service() {
             }
         }
 
+        fun bedtimeReminderMessage(
+            reminderMinutes: Int,
+            bedtime: String
+        ): String {
+            return "Pengingat Tidur • Sleep Lock akan aktif dalam " +
+                "$reminderMinutes menit ($bedtime)"
+        }
+
+        /**
+         * Menampilkan notifikasi pengingat sebelum Sleep Lock pada kanal
+         * IMPORTANCE_HIGH (suara + getar) tepat ketika alarm pengingat tiba.
+         */
+        fun showBedtimeReminderAlert(
+            context: Context,
+            scheduleId: String? = null,
+            scheduleTitle: String? = null,
+            reminderMinutes: Int = 15,
+            bedtime: String = "--:--"
+        ): String {
+            val message = bedtimeReminderMessage(reminderMinutes, bedtime)
+            try {
+                val manager =
+                    context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                createNotificationChannels(context)
+                val openIntent =
+                    SleepLockAlarmScheduler.createOpenAppActivityIntent(context)
+                val flags = PendingIntent.FLAG_UPDATE_CURRENT or
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                        PendingIntent.FLAG_IMMUTABLE
+                    } else {
+                        0
+                    }
+                val contentIntent = PendingIntent.getActivity(
+                    context,
+                    102,
+                    openIntent,
+                    flags
+                )
+                val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    Notification.Builder(context, BEDTIME_REMINDER_CHANNEL_ID)
+                } else {
+                    @Suppress("DEPRECATION")
+                    Notification.Builder(context)
+                }
+                val bigText = Notification.BigTextStyle().bigText(message)
+                builder
+                    .setSmallIcon(R.mipmap.ic_launcher)
+                    .setContentTitle("Pengingat Tidur Sleeply")
+                    .setContentText(message)
+                    .setStyle(bigText)
+                    .setTicker(message)
+                    .setContentIntent(contentIntent)
+                    .setAutoCancel(true)
+                    .setCategory(Notification.CATEGORY_REMINDER)
+                    .setPriority(Notification.PRIORITY_HIGH)
+                    .setDefaults(
+                        Notification.DEFAULT_SOUND or
+                            Notification.DEFAULT_VIBRATE or
+                            Notification.DEFAULT_LIGHTS
+                    )
+                if (!scheduleTitle.isNullOrEmpty()) {
+                    builder.setSubText(scheduleTitle)
+                }
+                manager.notify(REMINDER_NOTIFICATION_ID, builder.build())
+            } catch (_: Exception) {
+                // Jangan pernah menggagalkan alur pengingat karena notifikasi.
+            }
+            return message
+        }
+
+        /**
+         * Menyimpan log pengingat yang berbunyi (termasuk saat aplikasi mati)
+         * ke penyimpanan native agar dapat diambil Flutter dan dicatat ke
+         * NotificationLogProvider.
+         */
+        fun recordBedtimeReminderLog(
+            context: Context,
+            scheduleId: String?,
+            reminderMinutes: Int,
+            bedtime: String,
+            message: String,
+            timestampMs: Long
+        ): HashMap<String, Any?> {
+            val data = hashMapOf<String, Any?>(
+                "scheduleId" to scheduleId,
+                "reminderMinutes" to reminderMinutes,
+                "bedtime" to bedtime,
+                "message" to message,
+                "timestampMs" to timestampMs
+            )
+            try {
+                val p = prefs(context)
+                val existing = p.getString(KEY_PENDING_REMINDER_LOGS, null)
+                val array = if (existing.isNullOrBlank()) {
+                    JSONArray()
+                } else {
+                    try {
+                        JSONArray(existing)
+                    } catch (_: Exception) {
+                        JSONArray()
+                    }
+                }
+                array.put(
+                    JSONObject().apply {
+                        put("scheduleId", scheduleId)
+                        put("reminderMinutes", reminderMinutes)
+                        put("bedtime", bedtime)
+                        put("message", message)
+                        put("timestampMs", timestampMs)
+                    }
+                )
+                p.edit()
+                    .putString(KEY_PENDING_REMINDER_LOGS, array.toString())
+                    .apply()
+            } catch (_: Exception) {
+                // Abaikan kegagalan penyimpanan; event live tetap dikirim.
+            }
+            return data
+        }
+
+        fun consumeBedtimeReminderLogs(
+            context: Context
+        ): List<HashMap<String, Any?>> {
+            val result = mutableListOf<HashMap<String, Any?>>()
+            val p = prefs(context)
+            val raw = p.getString(KEY_PENDING_REMINDER_LOGS, null)
+            if (!raw.isNullOrBlank()) {
+                try {
+                    val array = JSONArray(raw)
+                    for (index in 0 until array.length()) {
+                        val item = array.optJSONObject(index) ?: continue
+                        result.add(
+                            hashMapOf(
+                                "scheduleId" to
+                                    if (item.isNull("scheduleId")) {
+                                        null
+                                    } else {
+                                        item.optString("scheduleId")
+                                    },
+                                "reminderMinutes" to
+                                    item.optInt("reminderMinutes", 15),
+                                "bedtime" to
+                                    item.optString("bedtime", "--:--"),
+                                "message" to item.optString("message", ""),
+                                "timestampMs" to
+                                    item.optLong(
+                                        "timestampMs",
+                                        System.currentTimeMillis()
+                                    )
+                            )
+                        )
+                    }
+                } catch (_: Exception) {
+                    // Data rusak diabaikan.
+                }
+            }
+            if (raw != null) {
+                p.edit().remove(KEY_PENDING_REMINDER_LOGS).apply()
+            }
+            return result
+        }
+
         /**
          * Membawa MainActivity ke depan dengan route alarm bangun agar Flutter
          * keluar dari SleepLockScreen ke Dashboard dan mematikan kiosk.
@@ -545,8 +713,22 @@ class SleepLockGuardService : Service() {
             ).apply {
                 description = "Menampilkan kembali layar Sleep Well setelah HP dibuka."
             }
+            val reminder = NotificationChannel(
+                BEDTIME_REMINDER_CHANNEL_ID,
+                "Pengingat Tidur Sleeply",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description =
+                    "Pengingat otomatis sebelum jadwal tidur dimulai."
+                enableVibration(true)
+                vibrationPattern = longArrayOf(0, 400, 200, 400)
+                enableLights(true)
+                setShowBadge(true)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            }
             manager.createNotificationChannel(ongoing)
             manager.createNotificationChannel(alert)
+            manager.createNotificationChannel(reminder)
         }
 
         private fun buildSleepLockIntent(

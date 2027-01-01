@@ -32,7 +32,12 @@ Future<void> main() async {
   final itunesService = ItunesService(localCache);
   final audioService = SleepAudioService(itunesService);
   final deviceAdminService = DeviceAdminService();
-  final notificationLogProvider = NotificationLogProvider(localCache);
+  // Log notifikasi dimuat ulang per UID aktif setelah login/restore sesi
+  // agar riwayat akun sebelumnya tidak terbaca oleh akun baru.
+  final notificationLogProvider = NotificationLogProvider(
+    localCache,
+    initialUid: null,
+  );
   // Prioritaskan trigger HP dibuka / alarm bangun native: bila aplikasi
   // dibuka karena jam bangun sudah tiba, jangan aktifkan lagi Sleep
   // Lock/kiosk. Sesi tidur pending dicatat saat pengguna membuka HP.

@@ -136,10 +136,7 @@ class _NotifAlarmSettingsScreenState extends State<NotifAlarmSettingsScreen> {
       }
     }
 
-    final synced = await notifSvc.syncSchedulesNotifications(
-      schedules: schedProv.schedules,
-      settings: settingsProv.settings,
-    );
+    final synced = await schedProv.refreshScheduling(settingsProv.settings);
 
     if (!mounted) return;
     final message = !notificationAllowed || !synced

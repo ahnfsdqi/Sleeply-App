@@ -36,6 +36,7 @@ class ScheduleProvider extends ChangeNotifier {
 
   String? _errorMessage;
   String? _musicSearchError;
+  String? _activeUid;
 
   // ============================================================
   // GETTERS
@@ -126,13 +127,18 @@ class ScheduleProvider extends ChangeNotifier {
   // ============================================================
 
   Future<void> loadSchedules(String uid, AppSettings settings) async {
+    if (_activeUid != uid) {
+      _schedules = [];
+      _searchResults = null;
+    }
+    _activeUid = uid;
     _isLoading = true;
     _errorMessage = null;
 
     notifyListeners();
 
     try {
-      // Memuat jadwal pengguna dari Firestore.
+      // Memuat jadwal pengguna dari Firestore/kunci lokal milik UID ini.
       _schedules = await _firestoreService.fetchSchedules(uid);
 
       // Memuat katalog lokal (selalu berisi lagu offline bawaan).
@@ -143,13 +149,56 @@ class ScheduleProvider extends ChangeNotifier {
         schedules: _schedules,
         settings: settings,
       );
-      await _syncNativeBedtimeAlarms();
+      await _syncNativeBedtimeAlarms(settings);
     } catch (e) {
       _errorMessage = 'Gagal memuat jadwal tidur: $e';
     } finally {
       _isLoading = false;
       notifyListeners();
     }
+  }
+
+  /// Membersihkan state memori jadwal sekaligus membatalkan jadwal/notifikasi
+  /// akun sebelumnya saat logout atau ganti akun.
+  Future<void> reset({AppSettings? settings}) async {
+    _schedules = [];
+    _searchResults = null;
+    _errorMessage = null;
+    _musicSearchError = null;
+    _isLoading = false;
+    _isSearchingMusic = false;
+    _activeUid = null;
+    try {
+      await _notificationService.cancelAll();
+    } catch (_) {
+      // Abaikan bila layanan notifikasi belum siap.
+    }
+    try {
+      await _deviceAdminService.syncSleepSchedules(
+        const [],
+        reminderMinutes: settings?.reminderMinutes ?? 15,
+        notificationsEnabled: settings?.notifications ?? true,
+        uid: null,
+      );
+    } catch (_) {
+      // Abaikan bila native tidak tersedia.
+    }
+    notifyListeners();
+  }
+
+  /// Menjadwalkan ulang notifikasi & alarm native setelah pengaturan
+  /// pengingat/alarm (reminderMinutes, repeatCount, snoozeMinutes, dsb.)
+  /// diubah agar nilai baru langsung dipakai penjadwal.
+  Future<bool> refreshScheduling(AppSettings settings) async {
+    final synced = await _notificationService.syncSchedulesNotifications(
+      schedules: _schedules,
+      settings: settings,
+    );
+    await _syncNativeBedtimeAlarms(settings);
+    if (synced && _schedules.any((schedule) => schedule.active)) {
+      await _ensureExactAlarmPermission();
+    }
+    return synced;
   }
 
   // ============================================================
@@ -196,6 +245,7 @@ class ScheduleProvider extends ChangeNotifier {
     }
 
     try {
+      _activeUid = uid;
       final stamped = schedule.copyWith(
         updatedAtMs: DateTime.now().millisecondsSinceEpoch,
       );
@@ -220,7 +270,7 @@ class ScheduleProvider extends ChangeNotifier {
       if (stamped.active) {
         await _ensureExactAlarmPermission();
       }
-      await _syncNativeBedtimeAlarms();
+      await _syncNativeBedtimeAlarms(settings);
 
       notifyListeners();
 
@@ -266,6 +316,7 @@ class ScheduleProvider extends ChangeNotifier {
     }
 
     try {
+      _activeUid = uid;
       await _firestoreService.upsertSchedule(uid, toggled);
 
       _schedules[index] = toggled;
@@ -278,7 +329,7 @@ class ScheduleProvider extends ChangeNotifier {
       if (toggled.active) {
         await _ensureExactAlarmPermission();
       }
-      await _syncNativeBedtimeAlarms();
+      await _syncNativeBedtimeAlarms(settings);
 
       notifyListeners();
 
@@ -298,6 +349,7 @@ class ScheduleProvider extends ChangeNotifier {
     AppSettings settings,
   ) async {
     try {
+      _activeUid = uid;
       await _firestoreService.deleteSchedule(uid, scheduleId);
 
       _schedules.removeWhere((schedule) => schedule.id == scheduleId);
@@ -307,7 +359,7 @@ class ScheduleProvider extends ChangeNotifier {
         schedules: _schedules,
         settings: settings,
       );
-      await _syncNativeBedtimeAlarms();
+      await _syncNativeBedtimeAlarms(settings);
 
       notifyListeners();
     } catch (e) {
@@ -434,10 +486,16 @@ class ScheduleProvider extends ChangeNotifier {
   }
 
   /// Mengirim jadwal aktif ke Android agar AlarmManager dapat memicu Sleep Lock
-  /// tepat saat waktu tidur tiba, termasuk ketika aplikasi sedang ditutup.
-  Future<void> _syncNativeBedtimeAlarms() async {
+  /// tepat saat waktu tidur tiba serta pengingat tepat `waktu_tidur -
+  /// reminderMinutes`, termasuk ketika aplikasi sedang ditutup.
+  Future<void> _syncNativeBedtimeAlarms(AppSettings settings) async {
     try {
-      await _deviceAdminService.syncSleepSchedules(_schedules);
+      await _deviceAdminService.syncSleepSchedules(
+        _schedules,
+        reminderMinutes: settings.reminderMinutes,
+        notificationsEnabled: settings.notifications,
+        uid: _activeUid,
+      );
     } catch (_) {
       // Platform non-Android atau channel belum siap tidak boleh
       // menggagalkan penyimpanan jadwal di Flutter.

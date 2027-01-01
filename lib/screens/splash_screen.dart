@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../providers/auth_provider.dart';
 import '../providers/history_provider.dart';
+import '../providers/notification_log_provider.dart';
 import '../providers/report_provider.dart';
 import '../providers/schedule_provider.dart';
 import '../providers/settings_provider.dart';
@@ -65,6 +66,21 @@ class _SplashScreenState extends State<SplashScreen> {
 
     if (hasSession && auth.user != null) {
       final uid = auth.user!.uid;
+      final notificationLogs = context.read<NotificationLogProvider>();
+      final deviceAdmin = context.read<DeviceAdminService>();
+      // Setiap akun hanya membaca data dengan UID-nya sendiri.
+      notificationLogs.loadForUser(uid);
+      final pendingReminderLogs =
+          await deviceAdmin.consumePendingBedtimeReminderLogs();
+      for (final item in pendingReminderLogs) {
+        final ts = (item['timestampMs'] as num?)?.toInt() ?? 0;
+        await notificationLogs.logBedtimeReminder(
+          reminderMinutes: (item['reminderMinutes'] as num?)?.toInt(),
+          bedtime: item['bedtime'] as String?,
+          message: item['message'] as String?,
+          at: ts > 0 ? DateTime.fromMillisecondsSinceEpoch(ts) : null,
+        );
+      }
       await Future.wait([
         schedules.loadSchedules(uid, settings.settings),
         history.loadInitial(uid),

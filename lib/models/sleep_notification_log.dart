@@ -2,6 +2,7 @@ enum SleepNotificationType {
   sleepLockOn,
   sleepLockCompleted,
   sleepLockCancelled,
+  bedtimeReminder,
 }
 
 class SleepNotificationLog {
@@ -29,6 +30,8 @@ class SleepNotificationLog {
         return 'Selesai';
       case SleepNotificationType.sleepLockCancelled:
         return 'Dibatalkan';
+      case SleepNotificationType.bedtimeReminder:
+        return 'Pengingat';
     }
   }
 

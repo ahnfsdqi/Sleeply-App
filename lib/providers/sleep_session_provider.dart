@@ -172,6 +172,28 @@ class SleepSessionProvider extends ChangeNotifier {
     _activeWakeLimitMs = null;
   }
 
+  /// Membersihkan seluruh state sesi tidur di memori (dan sisa sesi
+  /// tersimpan) saat logout/ganti akun agar akun baru benar-benar bersih.
+  Future<void> resetForAccount() async {
+    _snooze60Timer?.cancel();
+    _snooze60Timer = null;
+    _snooze60ResumeAt = null;
+    _resetWakeFlags();
+    _activeSession = null;
+    _pendingSleep = null;
+    _isSleepLockOpen = false;
+    _lastWakeRecord = null;
+    _lastAutoTriggeredMinuteKey = null;
+    try {
+      await _cache.saveActiveSession(null);
+      await _cache.savePendingSleep(null);
+      await _deviceAdminService.clearPendingSleep();
+    } catch (_) {
+      // Abaikan kegagalan pembersihan native; state memori tetap bersih.
+    }
+    notifyListeners();
+  }
+
   Future<void> _playWakeTone(
     AppSettings settings,
     SleepSchedule? activeSchedule,

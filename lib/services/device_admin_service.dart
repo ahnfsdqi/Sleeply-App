@@ -10,6 +10,10 @@ typedef WakeAlarmTriggerHandler = Future<void> Function(
   Map<String, dynamic> data,
 );
 
+typedef BedtimeReminderLogHandler = Future<void> Function(
+  Map<String, dynamic> data,
+);
+
 class DeviceAdminService {
   DeviceAdminService() {
     _channel.setMethodCallHandler(_handleNativeCall);
@@ -27,6 +31,9 @@ class DeviceAdminService {
 
   WakeAlarmTriggerHandler? _wakeSummaryTriggerHandler;
   Map<String, dynamic>? _stashedWakeSummaryTrigger;
+
+  BedtimeReminderLogHandler? _bedtimeReminderLogHandler;
+  final List<Map<String, dynamic>> _stashedReminderLogs = [];
 
   /// Menyimpan trigger yang sudah diambil lebih awal (mis. saat bootstrap)
   /// agar tetap dapat dibaca oleh alur pemulihan Sleep Lock di SplashScreen.
@@ -75,6 +82,18 @@ class DeviceAdminService {
       }
       return true;
     }
+    if (call.method == 'bedtimeReminderLogged') {
+      final data = _normalizeMap(call.arguments);
+      if (data.isNotEmpty) {
+        final handler = _bedtimeReminderLogHandler;
+        if (handler != null) {
+          await handler(data);
+        } else {
+          _stashedReminderLogs.add(data);
+        }
+      }
+      return true;
+    }
     return null;
   }
 
@@ -88,6 +107,36 @@ class DeviceAdminService {
 
   void setWakeSummaryTriggerHandler(WakeAlarmTriggerHandler? handler) {
     _wakeSummaryTriggerHandler = handler;
+  }
+
+  void setBedtimeReminderLogHandler(BedtimeReminderLogHandler? handler) {
+    _bedtimeReminderLogHandler = handler;
+  }
+
+  /// Mengambil seluruh log pengingat yang tercatat native (termasuk yang
+  /// muncul saat aplikasi ditutup) lalu menghapusnya dari penyimpanan native.
+  Future<List<Map<String, dynamic>>> consumePendingBedtimeReminderLogs() async {
+    final results = <Map<String, dynamic>>[];
+    if (_stashedReminderLogs.isNotEmpty) {
+      results.addAll(_stashedReminderLogs);
+      _stashedReminderLogs.clear();
+    }
+    try {
+      final raw = await _channel.invokeMethod<dynamic>(
+        'consumeBedtimeReminderLogs',
+      );
+      if (raw is List) {
+        for (final item in raw) {
+          final map = _normalizeMap(item);
+          if (map.isNotEmpty) results.add(map);
+        }
+      }
+    } on MissingPluginException {
+      // Platform non-Android tidak memiliki log pengingat native.
+    } on PlatformException {
+      // Abaikan; log live tetap dipakai.
+    }
+    return results;
   }
 
   void stashWakeSummaryTrigger(Map<String, dynamic>? trigger) {
@@ -384,13 +433,21 @@ class DeviceAdminService {
 
   /// Menyinkronkan jadwal aktif ke native agar AlarmManager dapat
   /// menjadwalkan pemicu Sleep Lock pada jam tidur masing-masing jadwal.
-  Future<void> syncSleepSchedules(List<SleepSchedule> schedules) async {
+  Future<void> syncSleepSchedules(
+    List<SleepSchedule> schedules, {
+    int reminderMinutes = 15,
+    bool notificationsEnabled = true,
+    String? uid,
+  }) async {
     try {
       final payload = schedules
           .map((schedule) => schedule.toJson())
           .toList(growable: false);
       await _channel.invokeMethod<void>('syncSleepSchedules', {
         'schedules': payload,
+        'reminderMinutes': reminderMinutes,
+        'notificationsEnabled': notificationsEnabled,
+        'uid': uid,
       });
     } on MissingPluginException {
       // Non-Android tidak memerlukan AlarmManager native.

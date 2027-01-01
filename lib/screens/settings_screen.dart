@@ -6,8 +6,12 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:provider/provider.dart';
 
 import '../providers/auth_provider.dart';
+import '../providers/history_provider.dart';
+import '../providers/notification_log_provider.dart';
+import '../providers/report_provider.dart';
 import '../providers/schedule_provider.dart';
 import '../providers/settings_provider.dart';
+import '../providers/sleep_session_provider.dart';
 import '../services/device_admin_service.dart';
 import '../services/notification_service.dart';
 import '../theme/sleeply_theme.dart';
@@ -217,9 +221,8 @@ class SettingsScreen extends StatelessWidget {
                     await notifService.requestNotificationPermission();
                   }
 
-                  final synced = await notifService.syncSchedulesNotifications(
-                    schedules: scheduleProvider.schedules,
-                    settings: settingsProv.settings,
+                  final synced = await scheduleProvider.refreshScheduling(
+                    settingsProv.settings,
                   );
 
                   if (!context.mounted) return;
@@ -289,6 +292,20 @@ class SettingsScreen extends StatelessWidget {
             );
 
             if (confirmed && context.mounted) {
+              // Bersihkan seluruh state memori provider sebelum logout agar
+              // akun berikutnya dimulai 100% kosong tanpa sisa data akun lama.
+              final historyProv = context.read<HistoryProvider>();
+              final reportProv = context.read<ReportProvider>();
+              final scheduleProv = context.read<ScheduleProvider>();
+              final notifLogProv = context.read<NotificationLogProvider>();
+              final sessionProv = context.read<SleepSessionProvider>();
+              final currentSettings = settingsProv.settings;
+
+              await scheduleProv.reset(settings: currentSettings);
+              historyProv.reset();
+              reportProv.reset();
+              notifLogProv.resetMemory();
+              await sessionProv.resetForAccount();
               await auth.signOut();
 
               if (context.mounted) {

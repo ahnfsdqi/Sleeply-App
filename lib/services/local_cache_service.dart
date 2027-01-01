@@ -29,6 +29,13 @@ class LocalCacheService {
   static const _kPendingSleep = 'sleeply_pending_sleep_start_time_v1';
   static const _kNotificationLogs = 'sleeply_notification_logs_v1';
 
+  /// Key lokal yang menyimpan data milik akun tertentu wajib terikat UID
+  /// agar akun yang berbeda tidak saling membaca/menimpa data.
+  String _userScopedKey(String base, String uid) {
+    final normalized = uid.trim().isEmpty ? 'local-user' : uid.trim();
+    return '${base}_$normalized';
+  }
+
   static Future<LocalCacheService> create() async {
     final prefs = await SharedPreferences.getInstance();
     return LocalCacheService(prefs);
@@ -209,8 +216,8 @@ class LocalCacheService {
   // SLEEP SCHEDULES
   // ============================================================
 
-  List<SleepSchedule> getSchedules() {
-    final raw = _prefs.getString(_kSchedules);
+  List<SleepSchedule> getSchedules(String uid) {
+    final raw = _prefs.getString(_userScopedKey(_kSchedules, uid));
 
     if (raw == null || raw.isEmpty) return [];
 
@@ -225,9 +232,9 @@ class LocalCacheService {
     }
   }
 
-  Future<void> saveSchedules(List<SleepSchedule> schedules) async {
+  Future<void> saveSchedules(String uid, List<SleepSchedule> schedules) async {
     await _prefs.setString(
-      _kSchedules,
+      _userScopedKey(_kSchedules, uid),
       jsonEncode(schedules.map((e) => e.toJson()).toList()),
     );
   }
@@ -236,8 +243,8 @@ class LocalCacheService {
   // SLEEP HISTORY
   // ============================================================
 
-  List<SleepRecord> getHistory() {
-    final raw = _prefs.getString(_kHistory);
+  List<SleepRecord> getHistory(String uid) {
+    final raw = _prefs.getString(_userScopedKey(_kHistory, uid));
 
     if (raw == null || raw.isEmpty) return [];
 
@@ -252,9 +259,9 @@ class LocalCacheService {
     }
   }
 
-  Future<void> saveHistory(List<SleepRecord> records) async {
+  Future<void> saveHistory(String uid, List<SleepRecord> records) async {
     await _prefs.setString(
-      _kHistory,
+      _userScopedKey(_kHistory, uid),
       jsonEncode(records.map((e) => e.toJson()).toList()),
     );
   }
@@ -353,8 +360,8 @@ class LocalCacheService {
   // SLEEP NOTIFICATION HISTORY
   // ============================================================
 
-  List<SleepNotificationLog> getNotificationLogs() {
-    final raw = _prefs.getString(_kNotificationLogs);
+  List<SleepNotificationLog> getNotificationLogs(String uid) {
+    final raw = _prefs.getString(_userScopedKey(_kNotificationLogs, uid));
 
     if (raw == null || raw.isEmpty) return [];
 
@@ -369,14 +376,17 @@ class LocalCacheService {
     }
   }
 
-  Future<void> saveNotificationLogs(List<SleepNotificationLog> logs) async {
+  Future<void> saveNotificationLogs(
+    String uid,
+    List<SleepNotificationLog> logs,
+  ) async {
     await _prefs.setString(
-      _kNotificationLogs,
+      _userScopedKey(_kNotificationLogs, uid),
       jsonEncode(logs.map((e) => e.toJson()).toList()),
     );
   }
 
-  Future<void> clearNotificationLogs() async {
-    await _prefs.remove(_kNotificationLogs);
+  Future<void> clearNotificationLogs(String uid) async {
+    await _prefs.remove(_userScopedKey(_kNotificationLogs, uid));
   }
 }

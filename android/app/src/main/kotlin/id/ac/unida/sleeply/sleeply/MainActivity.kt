@@ -433,7 +433,14 @@ class MainActivity : FlutterActivity() {
                         try {
                             SleepLockAlarmScheduler.syncSchedules(
                                 this,
-                                readSchedulesArgument(call)
+                                readSchedulesArgument(call),
+                                reminderMinutes =
+                                    call.argument<Number>("reminderMinutes")
+                                        ?.toInt() ?: 15,
+                                notificationsEnabled =
+                                    call.argument<Boolean>("notificationsEnabled")
+                                        ?: true,
+                                uid = call.argument<String>("uid")
                             )
                             result.success(true)
                         } catch (e: Exception) {
@@ -443,6 +450,11 @@ class MainActivity : FlutterActivity() {
                                 null
                             )
                         }
+                    }
+                    "consumeBedtimeReminderLogs" -> {
+                        result.success(
+                            SleepLockGuardService.consumeBedtimeReminderLogs(this)
+                        )
                     }
                     "consumeSleepLockTrigger" -> {
                         val trigger = pendingSleepLockTrigger
@@ -718,6 +730,11 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    private fun dispatchBedtimeReminderLogged(data: Map<String, Any?>) {
+        val channel = methodChannel ?: return
+        channel.invokeMethod("bedtimeReminderLogged", data)
+    }
+
     companion object {
         /**
          * Status untuk loop pemantau SleepLockGuardService (~300ms) dan
@@ -738,6 +755,18 @@ class MainActivity : FlutterActivity() {
             val activity = activeInstance?.get() ?: return
             activity.runOnUiThread {
                 activity.disableKioskLockInternal()
+            }
+        }
+
+        /**
+         * Meneruskan log pengingat tidur yang baru berbunyi ke Flutter agar
+         * langsung tercatat di NotificationLogProvider tanpa menunggu aplikasi
+         * dibuka ulang.
+         */
+        fun dispatchBedtimeReminderLogged(data: Map<String, Any?>) {
+            val activity = activeInstance?.get() ?: return
+            activity.runOnUiThread {
+                activity.dispatchBedtimeReminderLogged(data)
             }
         }
     }

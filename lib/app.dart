@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import 'providers/auth_provider.dart';
 import 'providers/history_provider.dart';
+import 'providers/notification_log_provider.dart';
 import 'providers/report_provider.dart';
 import 'providers/schedule_provider.dart';
 import 'providers/settings_provider.dart';
@@ -51,6 +52,18 @@ class _SleeplyAppState extends State<SleeplyApp>
     _deviceAdminService.setWakeSummaryTriggerHandler(
       _handleNativeWakeSummaryTrigger,
     );
+    final notificationLogs = context.read<NotificationLogProvider>();
+    _deviceAdminService.setBedtimeReminderLogHandler((data) async {
+      final timestampMs = (data['timestampMs'] as num?)?.toInt() ?? 0;
+      await notificationLogs.logBedtimeReminder(
+        reminderMinutes: (data['reminderMinutes'] as num?)?.toInt(),
+        bedtime: data['bedtime'] as String?,
+        message: data['message'] as String?,
+        at: timestampMs > 0
+            ? DateTime.fromMillisecondsSinceEpoch(timestampMs)
+            : null,
+      );
+    });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       context.read<SleepSessionProvider>().startTicker(
@@ -492,6 +505,7 @@ class _SleeplyAppState extends State<SleeplyApp>
     _deviceAdminService.setSleepLockTriggerHandler(null);
     _deviceAdminService.setWakeAlarmTriggerHandler(null);
     _deviceAdminService.setWakeSummaryTriggerHandler(null);
+    _deviceAdminService.setBedtimeReminderLogHandler(null);
     super.dispose();
   }
 }

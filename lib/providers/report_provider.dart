@@ -21,15 +21,35 @@ class ReportProvider extends ChangeNotifier {
   late DateTime _startDate;
   late DateTime _endDate;
   int? _selectedBarIndex;
+  String? _loadedUid;
 
   bool get isLoading => _isLoading;
   String? get errorMessage => _errorMessage;
+  bool get hasData => _allRecords.isNotEmpty;
+  bool get hasPeriodData => periodRecordsChronological.isNotEmpty;
   ReportPeriodPreset get preset => _preset;
   DateTime get startDate => _startDate;
   DateTime get endDate => _endDate;
   int? get selectedBarIndex => _selectedBarIndex;
 
+  /// Membersihkan state laporan saat logout/ganti akun.
+  void reset() {
+    _allRecords = [];
+    _isLoading = false;
+    _errorMessage = null;
+    _selectedBarIndex = null;
+    _loadedUid = null;
+    _resetToWeekRange();
+    notifyListeners();
+  }
+
   Future<void> loadReportData(String uid) async {
+    if (_loadedUid != uid) {
+      _allRecords = [];
+      _selectedBarIndex = null;
+      _resetToWeekRange();
+    }
+    _loadedUid = uid;
     _isLoading = true;
     _errorMessage = null;
     notifyListeners();

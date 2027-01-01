@@ -22,6 +22,15 @@ class NotificationService {
   static const int _scheduledIdBase = 20000;
   static const String _scheduledPayloadPrefix = 'sleeply.schedule.';
 
+  /// Format teks pengingat yang sama dengan notifikasi native Android.
+  static String bedtimeReminderMessage({
+    required int reminderMinutes,
+    required String bedtime,
+  }) {
+    return 'Pengingat Tidur • Sleep Lock akan aktif dalam '
+        '$reminderMinutes menit ($bedtime)';
+  }
+
   AndroidFlutterLocalNotificationsPlugin? get _androidPlugin {
     if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
       return null;
@@ -164,7 +173,7 @@ class NotificationService {
 
   NotificationDetails _details({bool isAlarm = false}) {
     final android = AndroidNotificationDetails(
-      isAlarm ? 'sleeply_wake_alarm' : 'sleeply_bedtime_reminder',
+      isAlarm ? 'sleeply_wake_alarm' : 'sleeply_bedtime_reminder_v2',
       isAlarm ? 'Alarm Bangun Sleeply' : 'Pengingat Tidur Sleeply',
       channelDescription: isAlarm
           ? 'Pengingat saat waktu bangun atau tunda alarm tiba.'
@@ -172,6 +181,7 @@ class NotificationService {
       importance: Importance.max,
       priority: Priority.high,
       enableVibration: true,
+      enableLights: true,
       playSound: true,
       category: isAlarm ? AndroidNotificationCategory.alarm : null,
     );
@@ -222,6 +232,13 @@ class NotificationService {
 
       final now = tz.TZDateTime.now(tz.local);
       var scheduledCount = 0;
+      // Di Android, pengingat sebelum Sleep Lock dijadwalkan oleh
+      // AlarmManager.setAlarmClock native (SleepLockAlarmScheduler) agar
+      // tepat detik ke-00, memakai kanal IMPORTANCE_HIGH, dan ikut mencatat
+      // entri ke NotificationLogProvider. Flutter hanya menjadi fallback
+      // untuk platform lain agar notifikasi tidak muncul ganda.
+      final nativeHandlesReminder =
+          !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
       for (final schedule in activeSchedules) {
         final bedMinutes =
@@ -249,7 +266,7 @@ class NotificationService {
 
           // Jika waktu pengingat untuk hari ini sudah lewat, jangan kirim
           // pengingat terlambat. Jadwalkan pengulangan minggu berikutnya.
-          if (!reminderTarget.isAfter(now)) {
+          if (!nativeHandlesReminder && !reminderTarget.isAfter(now)) {
             bedtimeTarget = bedtimeTarget.add(const Duration(days: 7));
             reminderTarget = bedtimeTarget.subtract(
               Duration(minutes: settings.reminderMinutes),
@@ -263,19 +280,25 @@ class NotificationService {
             isWakeAlarm: false,
           );
 
-          await _plugin.zonedSchedule(
-            id: reminderId,
-            title: 'Pengingat Tidur Sleeply: ${schedule.label}',
-            body:
-                'Waktu tidur dimulai dalam ${settings.reminderMinutes} menit '
-                '(${schedule.bedtime}). Musik tidur siap menemani.',
-            scheduledDate: reminderTarget,
-            notificationDetails: _details(),
-            androidScheduleMode: scheduleMode,
-            matchDateTimeComponents: DateTimeComponents.dayOfWeekAndTime,
-            payload: '$_scheduledPayloadPrefix' 'bedtime:${schedule.id}:$dayLabel',
-          );
-          scheduledCount++;
+          if (!nativeHandlesReminder) {
+            await _plugin.zonedSchedule(
+              id: reminderId,
+              title: bedtimeReminderMessage(
+                reminderMinutes: settings.reminderMinutes,
+                bedtime: schedule.bedtime,
+              ),
+              body:
+                  'Jadwal ${schedule.label} dimulai pukul ${schedule.bedtime}. '
+                  'Siapkan diri untuk tidur.',
+              scheduledDate: reminderTarget,
+              notificationDetails: _details(),
+              androidScheduleMode: scheduleMode,
+              matchDateTimeComponents: DateTimeComponents.dayOfWeekAndTime,
+              payload:
+                  '$_scheduledPayloadPrefix' 'bedtime:${schedule.id}:$dayLabel',
+            );
+            scheduledCount++;
+          }
 
           if (settings.wakeAlarmEnabled) {
             final wakeDayOffset = wakeMinutes <= bedMinutes ? 1 : 0;

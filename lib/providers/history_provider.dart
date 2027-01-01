@@ -24,6 +24,7 @@ class HistoryProvider extends ChangeNotifier {
   HistoryViewMode _viewMode = HistoryViewMode.list;
   HistoryFilter _filter = HistoryFilter.all;
   String _searchQuery = '';
+  String? _loadedUid;
 
   List<SleepRecord> get records => List.unmodifiable(_records);
   bool get hasMore => _hasMore;
@@ -33,7 +34,29 @@ class HistoryProvider extends ChangeNotifier {
   HistoryViewMode get viewMode => _viewMode;
   HistoryFilter get filter => _filter;
 
+  /// Membersihkan seluruh state memori riwayat saat logout/ganti akun.
+  void reset() {
+    _records.clear();
+    _lastDoc = null;
+    _hasMore = true;
+    _isLoading = false;
+    _isLoadingMore = false;
+    _errorMessage = null;
+    _filter = HistoryFilter.all;
+    _searchQuery = '';
+    _loadedUid = null;
+    notifyListeners();
+  }
+
   Future<void> loadInitial(String uid) async {
+    if (_loadedUid != uid) {
+      _records.clear();
+      _lastDoc = null;
+      _hasMore = true;
+      _filter = HistoryFilter.all;
+      _searchQuery = '';
+    }
+    _loadedUid = uid;
     _isLoading = true;
     _errorMessage = null;
     _lastDoc = null;

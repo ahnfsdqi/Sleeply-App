@@ -33,35 +33,35 @@ class FirestoreService {
 
   Future<List<SleepSchedule>> fetchSchedules(String uid) async {
     if (!FirebaseBootstrap.isAvailable) {
-      return _cache.getSchedules();
+      return _cache.getSchedules(uid);
     }
     try {
       final snap = await _schedulesCol(uid)
           .orderBy('updatedAtMs', descending: true)
           .get();
       if (snap.docs.isEmpty) {
-        await _cache.saveSchedules(const []);
+        await _cache.saveSchedules(uid, const []);
         return [];
       }
       final list = snap.docs
           .map((d) => SleepSchedule.fromJson(d.data(), docId: d.id))
           .toList();
-      await _cache.saveSchedules(list);
+      await _cache.saveSchedules(uid, list);
       return list;
     } catch (_) {
-      return _cache.getSchedules();
+      return _cache.getSchedules(uid);
     }
   }
 
   Future<void> upsertSchedule(String uid, SleepSchedule schedule) async {
-    final current = _cache.getSchedules();
+    final current = _cache.getSchedules(uid);
     final idx = current.indexWhere((s) => s.id == schedule.id);
     if (idx >= 0) {
       current[idx] = schedule;
     } else {
       current.insert(0, schedule);
     }
-    await _cache.saveSchedules(current);
+    await _cache.saveSchedules(uid, current);
 
     if (FirebaseBootstrap.isAvailable) {
       await _schedulesCol(uid).doc(schedule.id).set(schedule.toJson());
@@ -70,8 +70,8 @@ class FirestoreService {
 
   Future<void> deleteSchedule(String uid, String scheduleId) async {
     final current =
-        _cache.getSchedules().where((s) => s.id != scheduleId).toList();
-    await _cache.saveSchedules(current);
+        _cache.getSchedules(uid).where((s) => s.id != scheduleId).toList();
+    await _cache.saveSchedules(uid, current);
 
     if (FirebaseBootstrap.isAvailable) {
       await _schedulesCol(uid).doc(scheduleId).delete();
@@ -85,7 +85,7 @@ class FirestoreService {
     int currentOffset = 0,
   }) async {
     if (!FirebaseBootstrap.isAvailable) {
-      final all = _cache.getHistory()
+      final all = _cache.getHistory(uid)
         ..sort((a, b) => b.timestamp.compareTo(a.timestamp));
       final slice = all.skip(currentOffset).take(historyPageSize).toList();
       final hasMore = currentOffset + slice.length < all.length;
@@ -124,7 +124,7 @@ class FirestoreService {
         hasMore: snap.docs.length == historyPageSize,
       );
     } catch (_) {
-      final all = _cache.getHistory()
+      final all = _cache.getHistory(uid)
         ..sort((a, b) => b.timestamp.compareTo(a.timestamp));
       final slice = all.skip(currentOffset).take(historyPageSize).toList();
       return PaginatedHistoryResult(
@@ -137,28 +137,28 @@ class FirestoreService {
 
   Future<List<SleepRecord>> fetchAllHistoryForReport(String uid) async {
     if (!FirebaseBootstrap.isAvailable) {
-      return _cache.getHistory()
+      return _cache.getHistory(uid)
         ..sort((a, b) => b.timestamp.compareTo(a.timestamp));
     }
     try {
       final snap = await _historyCol(uid)
           .orderBy('timestamp', descending: true)
           .get();
-      if (snap.docs.isEmpty) return _cache.getHistory();
+      if (snap.docs.isEmpty) return _cache.getHistory(uid);
       final list = snap.docs
           .map((d) => SleepRecord.fromJson(d.data(), docId: d.id))
           .toList();
-      await _cache.saveHistory(list);
+      await _cache.saveHistory(uid, list);
       return list;
     } catch (_) {
-      return _cache.getHistory();
+      return _cache.getHistory(uid);
     }
   }
 
   Future<void> addHistoryRecord(String uid, SleepRecord record) async {
-    final current = _cache.getHistory();
+    final current = _cache.getHistory(uid);
     current.insert(0, record);
-    await _cache.saveHistory(current);
+    await _cache.saveHistory(uid, current);
 
     if (FirebaseBootstrap.isAvailable) {
       await _historyCol(uid).doc(record.id).set(record.toJson());
