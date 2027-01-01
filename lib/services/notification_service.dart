@@ -18,7 +18,6 @@ class NotificationService {
 
   static const int _legacyReminderNotifId = 1001;
   static const int _legacyWakeAlarmNotifId = 1002;
-  static const int _snoozeAlarmNotifId = 1003;
   static const int _scheduledIdBase = 20000;
   static const String _scheduledPayloadPrefix = 'sleeply.schedule.';
 
@@ -176,7 +175,7 @@ class NotificationService {
       isAlarm ? 'sleeply_wake_alarm' : 'sleeply_bedtime_reminder_v2',
       isAlarm ? 'Alarm Bangun Sleeply' : 'Pengingat Tidur Sleeply',
       channelDescription: isAlarm
-          ? 'Pengingat saat waktu bangun atau tunda alarm tiba.'
+          ? 'Pengingat saat waktu bangun tiba.'
           : 'Pengingat otomatis sebelum jadwal tidur dimulai.',
       importance: Importance.max,
       priority: Priority.high,
@@ -290,27 +289,24 @@ class NotificationService {
             scheduledCount++;
           }
 
-          if (settings.wakeAlarmEnabled) {
-            final wakeId = _scheduleNotificationId(
-              schedule.id,
-              dayIndex,
-              isWakeAlarm: true,
-            );
+          final wakeId = _scheduleNotificationId(
+            schedule.id,
+            dayIndex,
+            isWakeAlarm: true,
+          );
 
-            await _plugin.zonedSchedule(
-              id: wakeId,
-              title: 'Alarm Bangun Sleeply: ${schedule.label}',
-              body:
-                  'Waktunya bangun! Alarm dijadwalkan pukul '
-                  '${schedule.waketime}. Tunda ${settings.snoozeMinutes} menit.',
-              scheduledDate: targets.wakeTarget,
-              notificationDetails: _details(isAlarm: true),
-              androidScheduleMode: scheduleMode,
-              matchDateTimeComponents: DateTimeComponents.dayOfWeekAndTime,
-              payload: '$_scheduledPayloadPrefix' 'wake:${schedule.id}:$dayLabel',
-            );
-            scheduledCount++;
-          }
+          await _plugin.zonedSchedule(
+            id: wakeId,
+            title: 'Alarm Bangun Sleeply: ${schedule.label}',
+            body: 'Waktunya bangun! Alarm dijadwalkan pukul '
+                '${schedule.waketime}.',
+            scheduledDate: targets.wakeTarget,
+            notificationDetails: _details(isAlarm: true),
+            androidScheduleMode: scheduleMode,
+            matchDateTimeComponents: DateTimeComponents.dayOfWeekAndTime,
+            payload: '$_scheduledPayloadPrefix' 'wake:${schedule.id}:$dayLabel',
+          );
+          scheduledCount++;
         }
       }
 
@@ -458,7 +454,7 @@ class NotificationService {
 
   Future<void> _cancelManagedScheduleNotifications() async {
     // Hapus jadwal lama dari implementasi sebelumnya dan semua jadwal
-    // Sleeply yang dikelola versi ini, tanpa menghapus alarm tunda/test.
+    // Sleeply yang dikelola versi ini, tanpa menghapus notifikasi lain.
     await _plugin.cancel(id: _legacyReminderNotifId);
     await _plugin.cancel(id: _legacyWakeAlarmNotifId);
 
@@ -467,38 +463,6 @@ class NotificationService {
       if (request.payload?.startsWith(_scheduledPayloadPrefix) ?? false) {
         await _plugin.cancel(id: request.id);
       }
-    }
-  }
-
-  // ============================================================
-  // SNOOZE ALARM
-  // ============================================================
-
-  Future<void> scheduleSnoozeAlarm(int snoozeMinutes) async {
-    await initialize();
-
-    try {
-      if (!await areNotificationsEnabled()) return;
-
-      final exactAllowed = await canScheduleExactAlarms();
-      final target = tz.TZDateTime.now(tz.local).add(
-        Duration(minutes: snoozeMinutes),
-      );
-
-      await _plugin.zonedSchedule(
-        id: _snoozeAlarmNotifId,
-        title: 'Alarm Tunda Sleeply',
-        body: 'Waktu tunda $snoozeMinutes menit selesai. Waktunya bangun!',
-        scheduledDate: target,
-        notificationDetails: _details(isAlarm: true),
-        androidScheduleMode: exactAllowed
-            ? AndroidScheduleMode.exactAllowWhileIdle
-            : AndroidScheduleMode.inexactAllowWhileIdle,
-        payload: 'sleeply.snooze',
-      );
-    } catch (e, stackTrace) {
-      debugPrint('Gagal menjadwalkan alarm tunda: $e');
-      debugPrintStack(stackTrace: stackTrace);
     }
   }
 

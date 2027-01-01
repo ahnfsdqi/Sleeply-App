@@ -15,12 +15,12 @@ import 'screens/main_shell_screen.dart';
 import 'screens/onboarding_screen.dart';
 import 'screens/sleep_lock_screen.dart';
 import 'screens/splash_screen.dart';
+import 'screens/wake_alarm_screen.dart';
 import 'theme/sleeply_theme.dart';
 import 'widgets/modals/device_admin_modal.dart';
 import 'widgets/sleeply_toast.dart';
-import 'widgets/wake_alarm_banner.dart';
 
-enum _RootView { splash, onboarding, auth, main, sleepLock, wakeAlarm }
+enum _RootView { splash, onboarding, auth, main, sleepLock }
 
 class SleeplyApp extends StatefulWidget {
   const SleeplyApp({super.key});
@@ -34,6 +34,7 @@ class _SleeplyAppState extends State<SleeplyApp>
   _RootView _currentView = _RootView.splash;
   final GlobalKey<NavigatorState> _navKey = GlobalKey<NavigatorState>();
   bool _pendingNativeSleepLock = false;
+  bool _wakeScreenRequested = false;
   late final DeviceAdminService _deviceAdminService;
 
   @override
@@ -86,12 +87,11 @@ class _SleeplyAppState extends State<SleeplyApp>
   }
 
   /// Saat aplikasi kembali ke depan setelah jam bangun: bila HP sudah tidak
-  /// terkunci, tutup sesi pending dengan waktu sekarang dan tampilkan
-  /// ringkasan Dashboard. Bila layar masih terkunci, tunggu ACTION_USER_PRESENT.
+  /// terkunci, tutup sesi pending dengan waktu sekarang. Bila layar masih
+  /// terkunci, tunggu ACTION_USER_PRESENT.
   Future<void> _handleAppResumed() async {
     if (!mounted) return;
-    if (_currentView != _RootView.main &&
-        _currentView != _RootView.wakeAlarm) {
+    if (_currentView != _RootView.main) {
       return;
     }
     final session = context.read<SleepSessionProvider>();
@@ -99,8 +99,7 @@ class _SleeplyAppState extends State<SleeplyApp>
     // lebih dulu agar tidak terjadi pencatatan ganda.
     await Future<void>.delayed(const Duration(milliseconds: 450));
     if (!mounted) return;
-    if (_currentView != _RootView.main &&
-        _currentView != _RootView.wakeAlarm) {
+    if (_currentView != _RootView.main) {
       return;
     }
 
@@ -125,8 +124,7 @@ class _SleeplyAppState extends State<SleeplyApp>
     // Jangan finalisasi selama layar HP masih terkunci.
     if (await _deviceAdminService.isDeviceLocked()) return;
     if (!mounted) return;
-    if (_currentView != _RootView.main &&
-        _currentView != _RootView.wakeAlarm) {
+    if (_currentView != _RootView.main) {
       return;
     }
 
@@ -163,7 +161,7 @@ class _SleeplyAppState extends State<SleeplyApp>
       await deviceAdmin.clearPendingSleepLockTrigger();
       return;
     }
-    if (_currentView != _RootView.main && _currentView != _RootView.wakeAlarm) {
+    if (_currentView != _RootView.main) {
       _pendingNativeSleepLock = true;
       await deviceAdmin.clearPendingSleepLockTrigger();
       return;
@@ -278,7 +276,12 @@ class _SleeplyAppState extends State<SleeplyApp>
     final historyProv = context.read<HistoryProvider>();
     final reportProv = context.read<ReportProvider>();
 
-    setState(() => _currentView = _RootView.main);
+    // Langsung tampilkan WakeAlarmScreen penuh tanpa sempat menampilkan
+    // Dashboard, sekaligus keluar dari SleepLockScreen.
+    setState(() {
+      _currentView = _RootView.main;
+      _wakeScreenRequested = true;
+    });
     await sessionProv.handleWakeTimeArrived(
       settings: settingsProv.settings,
       activeSchedule: schedProv.activeSchedule,
@@ -286,16 +289,15 @@ class _SleeplyAppState extends State<SleeplyApp>
       historyProvider: historyProv,
       reportProvider: reportProv,
       nativeInfo: nativeInfo,
-      onAutoStoppedUnattended: () {
-        if (mounted) setState(() => _currentView = _RootView.main);
-      },
     );
+    if (!mounted) return;
+    setState(() => _wakeScreenRequested = false);
   }
 
   Future<void> _triggerWakeAlarm() => _handleWakeTimeArrived();
 
   /// Pengguna membuka HP (ACTION_USER_PRESENT) atau membuka aplikasi lagi:
-  /// catat waktu selesai tidur tepat saat itu dan tampilkan ringkasan.
+  /// catat waktu selesai tidur tepat saat itu.
   Future<void> _finalizePendingSleepOnUserPresent({
     Map<String, dynamic>? nativeInfo,
   }) async {
@@ -323,56 +325,15 @@ class _SleeplyAppState extends State<SleeplyApp>
       reportProvider: reportProv,
       presentAt: presentAt,
       nativeInfo: nativeInfo,
-      onAutoStoppedUnattended: () {
-        if (mounted) setState(() => _currentView = _RootView.main);
-      },
     );
   }
 
-  Future<void> _dismissWakeAlarm() async {
-    final session = context.read<SleepSessionProvider>();
-    final durationLabel = session.lastWakeRecord?.durationLabel;
-    await session.dismissWakeAlarm();
+  void _handleWakeAlarmDismissed() {
     if (!mounted) return;
-    setState(() => _currentView = _RootView.main);
-    showSleeplyToast(
-      context,
-      durationLabel != null
-          ? 'Alarm dimatikan • Tidur $durationLabel tercatat di Riwayat'
-          : 'Alarm dimatikan',
-    );
-  }
-
-  Future<void> _dismissWakeSummary() async {
-    final session = context.read<SleepSessionProvider>();
-    session.dismissWakeSummary();
-    if (!mounted) return;
-    setState(() => _currentView = _RootView.main);
-  }
-
-  Future<void> _snoozeWakeAlarm() async {
-    final session = context.read<SleepSessionProvider>();
-    final minutes = session.activeWakeSnoozeMinutes;
-    await session.snoozeWakeAlarm(
-      onSnoozeExpired: () => _triggerSnoozedWakeAlarm(),
-    );
-    if (!mounted) return;
-    setState(() => _currentView = _RootView.main);
-    showSleeplyToast(context, 'Alarm ditunda selama $minutes menit');
-  }
-
-  Future<void> _triggerSnoozedWakeAlarm() async {
-    if (!mounted) return;
-    final schedProv = context.read<ScheduleProvider>();
-    final settingsProv = context.read<SettingsProvider>();
-    final sessionProv = context.read<SleepSessionProvider>();
-    await sessionProv.triggerSnoozedWakeAlarm(
-      settings: settingsProv.settings,
-      activeSchedule: schedProv.activeSchedule,
-      onAutoStoppedUnattended: () {
-        if (mounted) setState(() => _currentView = _RootView.main);
-      },
-    );
+    setState(() {
+      _currentView = _RootView.main;
+      _wakeScreenRequested = false;
+    });
   }
 
   @override
@@ -390,33 +351,18 @@ class _SleeplyAppState extends State<SleeplyApp>
     );
   }
 
-  Widget _buildDashboardWithWakeBanner() {
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        MainShellScreen(
+  Widget _buildMainOrWakeAlarm() {
+    return Consumer<SleepSessionProvider>(
+      builder: (context, session, _) {
+        if (session.isWakeAlarmOpen || _wakeScreenRequested) {
+          return WakeAlarmScreen(onDismissed: _handleWakeAlarmDismissed);
+        }
+        return MainShellScreen(
           onReplayOnboarding: () =>
               setState(() => _currentView = _RootView.onboarding),
           onLoggedOut: () => setState(() => _currentView = _RootView.auth),
-        ),
-        Consumer<SleepSessionProvider>(
-          builder: (context, session, _) {
-            final showAlarm = session.isWakeAlarmOpen;
-            final showSummary = session.isWakeSummaryOpen;
-            if (!showAlarm && !showSummary) return const SizedBox.shrink();
-            final settings = context.watch<SettingsProvider>().settings;
-            return WakeAlarmBanner(
-              record: session.lastWakeRecord,
-              snoozeMinutes: session.activeWakeSnoozeMinutes,
-              repeatLabel: settings.repeatLabel,
-              showAlarmControls: showAlarm,
-              onDismiss: _dismissWakeAlarm,
-              onSnooze: _snoozeWakeAlarm,
-              onCloseSummary: _dismissWakeSummary,
-            );
-          },
-        ),
-      ],
+        );
+      },
     );
   }
 
@@ -488,8 +434,7 @@ class _SleeplyAppState extends State<SleeplyApp>
               setState(() => _currentView = _RootView.onboarding),
         );
       case _RootView.main:
-      case _RootView.wakeAlarm:
-        return _buildDashboardWithWakeBanner();
+        return _buildMainOrWakeAlarm();
       case _RootView.sleepLock:
         return SleepLockScreen(
           onWakeTimeArrived: _triggerWakeAlarm,

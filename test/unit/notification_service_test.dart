@@ -171,8 +171,6 @@ void main() {
         const settings = AppSettings(
           notifications: true,
           reminderMinutes: 15,
-          wakeAlarmEnabled: true,
-          snoozeMinutes: 7,
         );
 
         final ok = await service.syncSchedulesNotifications(
@@ -195,8 +193,7 @@ void main() {
           expect(call.title, 'Alarm Bangun Sleeply: Jadwal Malam');
           expect(
             call.body,
-            'Waktunya bangun! Alarm dijadwalkan pukul 05:00. '
-            'Tunda 7 menit.',
+            'Waktunya bangun! Alarm dijadwalkan pukul 05:00.',
           );
           expect(call.channelId, 'sleeply_wake_alarm');
           expect(call.importance, Importance.max);
@@ -230,7 +227,7 @@ void main() {
 
     test('ID notifikasi stabil antar sinkronisasi dan hanya membatalkan milik Sleeply',
         () async {
-      const settings = AppSettings(notifications: true, wakeAlarmEnabled: true);
+      const settings = AppSettings(notifications: true);
 
       await service.syncSchedulesNotifications(
         schedules: const [schedule],
@@ -239,20 +236,13 @@ void main() {
       final firstIds = fakePlugin.zonedCalls.map((call) => call.id).toList()..sort();
       expect(firstIds, hasLength(2));
 
-      // Simulasikan notifikasi terjadwal sebelumnya + notifikasi tunda yang
-      // tidak boleh ikut dibatalkan.
+      // Simulasikan notifikasi terjadwal sebelumnya yang harus dibersihkan.
       fakePlugin.pending.addAll([
         PendingNotificationRequest(
           firstIds.first,
           'lama',
           'lama',
           'sleeply.schedule.wake:sch-1:Sen',
-        ),
-        const PendingNotificationRequest(
-          1003,
-          'Alarm Tunda Sleeply',
-          'Waktu tunda',
-          'sleeply.snooze',
         ),
       ]);
       fakePlugin.cancelledIds.clear();
@@ -266,7 +256,6 @@ void main() {
       final secondIds = fakePlugin.zonedCalls.map((call) => call.id).toList()..sort();
       expect(secondIds, firstIds);
       expect(fakePlugin.cancelledIds, containsAll([1001, 1002, firstIds.first]));
-      expect(fakePlugin.cancelledIds, isNot(contains(1003)));
       expect(fakePlugin.cancelledIds, isNot(contains(firstIds.last)));
     });
 
@@ -291,17 +280,6 @@ void main() {
       expect(fakePlugin.cancelledIds, containsAll([1001, 1002, 20005]));
     });
 
-    test('alarm bangun nonaktif di Android: pengingat tetap native, plugin tidak menjadwalkan',
-        () async {
-      final ok = await service.syncSchedulesNotifications(
-        schedules: const [schedule],
-        settings: const AppSettings(notifications: true, wakeAlarmEnabled: false),
-      );
-
-      expect(ok, isTrue);
-      expect(fakePlugin.zonedCalls, isEmpty);
-    });
-
     test('izin notifikasi belum aktif: sinkronisasi gagal dan tidak menjadwalkan',
         () async {
       fakePlugin.notificationsEnabled = false;
@@ -321,7 +299,7 @@ void main() {
 
       final ok = await service.syncSchedulesNotifications(
         schedules: const [schedule],
-        settings: const AppSettings(notifications: true, wakeAlarmEnabled: true),
+        settings: const AppSettings(notifications: true),
       );
 
       expect(ok, isTrue);
@@ -339,49 +317,10 @@ void main() {
 
       final ok = await service.syncSchedulesNotifications(
         schedules: [invalidTime, inactive, unknownDay],
-        settings: const AppSettings(notifications: true, wakeAlarmEnabled: true),
+        settings: const AppSettings(notifications: true),
       );
 
       expect(ok, isTrue);
-      expect(fakePlugin.zonedCalls, isEmpty);
-    });
-  });
-
-  group('Alarm tunda (snooze)', () {
-    test('menjadwalkan notifikasi alarm tunda sesuai menit yang diminta', () async {
-      final before = tz.TZDateTime.now(jakarta);
-      await service.scheduleSnoozeAlarm(7);
-      final after = tz.TZDateTime.now(jakarta);
-
-      expect(fakePlugin.zonedCalls, hasLength(1));
-      final call = fakePlugin.zonedCalls.single;
-      expect(call.id, 1003);
-      expect(call.title, 'Alarm Tunda Sleeply');
-      expect(
-        call.body,
-        'Waktu tunda 7 menit selesai. Waktunya bangun!',
-      );
-      expect(call.payload, 'sleeply.snooze');
-      expect(call.channelId, 'sleeply_wake_alarm');
-      expect(call.category, AndroidNotificationCategory.alarm);
-      expect(call.matchDateTimeComponents, isNull);
-      expect(call.scheduleMode, AndroidScheduleMode.exactAllowWhileIdle);
-
-      final earliest = before.add(const Duration(minutes: 7));
-      final latest = after.add(const Duration(minutes: 7));
-      expect(call.scheduledDate.millisecondsSinceEpoch,
-          greaterThanOrEqualTo(earliest.millisecondsSinceEpoch));
-      expect(call.scheduledDate.millisecondsSinceEpoch,
-          lessThanOrEqualTo(latest.millisecondsSinceEpoch));
-    });
-
-    test('tidak menjadwalkan alarm tunda bila izin notifikasi mati', () async {
-      fakePlugin.notificationsEnabled = false;
-      await service.initialize();
-      fakePlugin.zonedCalls.clear();
-
-      await service.scheduleSnoozeAlarm(5);
-
       expect(fakePlugin.zonedCalls, isEmpty);
     });
   });

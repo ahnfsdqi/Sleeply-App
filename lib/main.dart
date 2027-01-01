@@ -65,7 +65,7 @@ Future<void> main() async {
       await deviceAdminService.setSleepLockActive(true);
     } else if (hasSavedActiveSession && pendingStartMs > 0) {
       // Jam bangun sudah lewat secara native: biarkan Splash mencatat sesi
-      // pending dan menampilkan ringkasan tanpa mengunci ulang layar.
+      // pending tanpa mengunci ulang layar.
       await deviceAdminService.setSleepLockActive(false);
       await deviceAdminService.disableKioskLock();
     } else {
@@ -116,7 +116,6 @@ Future<void> main() async {
             localCache,
             audioService,
             deviceAdminService,
-            notificationService,
             notificationLogs: notificationLogProvider,
           ),
         ),

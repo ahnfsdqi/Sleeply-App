@@ -17,7 +17,6 @@ import 'package:sleeply/services/device_admin_service.dart';
 import 'package:sleeply/services/firestore_service.dart';
 import 'package:sleeply/services/itunes_service.dart';
 import 'package:sleeply/services/local_cache_service.dart';
-import 'package:sleeply/services/notification_service.dart';
 import 'package:sleeply/utils/date_formatters.dart';
 
 import '../support/fake_just_audio.dart';
@@ -110,7 +109,6 @@ void main() {
       cache,
       audioService,
       DeviceAdminService(),
-      NotificationService(),
       notificationLogs: logs,
     );
   });
@@ -125,15 +123,11 @@ void main() {
 
   group('Masuk Sleep Lock & jadwal alarm bangun native', () {
     test(
-      'enterSleepLock mengunci kiosk, menjadwalkan alarm bangun dengan batas repeat, dan mencatat log per UID',
+      'enterSleepLock mengunci kiosk, menjadwalkan alarm bangun sekali, dan mencatat log per UID',
       () async {
         final entered = await provider.enterSleepLock(
           activeSchedule: schedule,
-          settings: const AppSettings(
-            deviceAdmin: true,
-            snoozeMinutes: 5,
-            repeatCount: '3',
-          ),
+          settings: const AppSettings(deviceAdmin: true),
           onRequestAdminPermission: () async => true,
           startAt: DateTime(2026, 1, 1, 1, 35),
         );
@@ -177,11 +171,8 @@ void main() {
         expect(wakeArgs['scheduleTitle'], 'Jadwal Ujian');
         expect(wakeArgs['bedtime'], '01:35');
         expect(wakeArgs['waketime'], '05:10');
-        // Batas: 05:10 + 3 * 5 menit = 05:25.
-        expect(
-          wakeArgs['wakeLimitMs'],
-          DateTime(2026, 1, 1, 5, 25).millisecondsSinceEpoch,
-        );
+        // Tidak ada lagi batas pengulangan/snooze yang dikirim ke native.
+        expect(wakeArgs.containsKey('wakeLimitMs'), isFalse);
 
         expect(logs.logs, hasLength(1));
         expect(logs.logs.single.type, SleepNotificationType.sleepLockOn);
@@ -189,41 +180,6 @@ void main() {
         expect(cache.getNotificationLogs('uid-test'), hasLength(1));
         expect(cache.getNotificationLogs('uid-lain'), isEmpty);
         expect(NotificationLogProvider(cache, initialUid: 'uid-lain').logs, isEmpty);
-      },
-    );
-
-    test(
-      'repeatCount forever mengirim batas alarm 0 (tanpa batas) ke native dan pending',
-      () async {
-        await provider.enterSleepLock(
-          activeSchedule: schedule,
-          settings: const AppSettings(
-            repeatCount: 'forever',
-            wakeAlarmEnabled: true,
-          ),
-          onRequestAdminPermission: () async => true,
-          startAt: DateTime(2026, 1, 1, 1, 35),
-        );
-
-        expect(wakeAlarmArgs()['wakeLimitMs'], 0);
-
-        await provider.handleWakeTimeArrived(
-          settings: const AppSettings(
-            repeatCount: 'forever',
-            wakeAlarmEnabled: true,
-          ),
-          activeSchedule: schedule,
-          onAutoStoppedUnattended: () {},
-          reachedAt: DateTime(2026, 1, 1, 5, 10),
-        );
-
-        expect(provider.pendingSleep, isNotNull);
-        expect(provider.pendingSleep!.wakeLimitMs, isNull);
-        expect(
-          provider.pendingSleep!.isWithinWakeWindow(DateTime(2030, 1, 1)),
-          isTrue,
-        );
-        expect(provider.isWakeAlarmOpen, isTrue);
       },
     );
 
@@ -235,9 +191,8 @@ void main() {
         startAt: DateTime(2026, 1, 1, 1, 35),
       );
       await provider.handleWakeTimeArrived(
-        settings: const AppSettings(wakeAlarmEnabled: false),
+        settings: const AppSettings(deviceAdmin: true),
         activeSchedule: schedule,
-        onAutoStoppedUnattended: () {},
         reachedAt: DateTime(2026, 1, 1, 5, 10),
       );
       expect(provider.pendingSleep, isNotNull);
@@ -348,12 +303,7 @@ void main() {
   });
 
   group('Jam bangun, alarm, dan finalisasi saat HP dibuka', () {
-    const alarmSettings = AppSettings(
-      deviceAdmin: true,
-      wakeAlarmEnabled: true,
-      snoozeMinutes: 5,
-      repeatCount: '3',
-    );
+    const alarmSettings = AppSettings(deviceAdmin: true);
 
     test(
       'jam bangun membuka kunci, memindahkan sesi ke pending, dan memutar alarm loop sampai dimatikan',
@@ -369,7 +319,6 @@ void main() {
         final result = await provider.handleWakeTimeArrived(
           settings: alarmSettings,
           activeSchedule: schedule,
-          onAutoStoppedUnattended: () {},
           uid: 'uid-test',
           historyProvider: history,
           reportProvider: report,
@@ -383,10 +332,6 @@ void main() {
         expect(
           provider.pendingSleep!.wakeTargetMs,
           DateTime(2026, 1, 1, 5, 10).millisecondsSinceEpoch,
-        );
-        expect(
-          provider.pendingSleep!.wakeLimitMs,
-          DateTime(2026, 1, 1, 5, 25).millisecondsSinceEpoch,
         );
         expect(provider.lastWakeRecord, isNull);
         expect(history.records, isEmpty);
@@ -406,7 +351,6 @@ void main() {
         expect(cache.getActiveSession(), isNull);
 
         expect(provider.isWakeAlarmOpen, isTrue);
-        expect(provider.isWakeSummaryOpen, isFalse);
         expect(audioService.isPlaying('alarm-1', 'wake-alarm'), isTrue);
         final player = fakePlatform.lastPlayer!;
         expect(player.loopMode, LoopModeMessage.one);
@@ -427,7 +371,6 @@ void main() {
         await provider.handleWakeTimeArrived(
           settings: alarmSettings,
           activeSchedule: schedule,
-          onAutoStoppedUnattended: () {},
           reachedAt: DateTime(2026, 1, 1, 5, 10),
         );
         await pumpEventQueue(times: 30);
@@ -435,7 +378,6 @@ void main() {
         final record = await provider.finalizePendingSleepOnUserPresent(
           settings: alarmSettings,
           activeSchedule: schedule,
-          onAutoStoppedUnattended: () {},
           uid: 'uid-test',
           historyProvider: history,
           reportProvider: report,
@@ -478,7 +420,6 @@ void main() {
         expect(provider.pendingSleep, isNull);
         expect(provider.lastWakeRecord, record);
         expect(provider.isWakeAlarmOpen, isTrue);
-        expect(provider.isWakeSummaryOpen, isFalse);
         expect(history.records, hasLength(1));
         expect(cache.getHistory('uid-test'), hasLength(1));
         expect(report.hasData, isTrue);
@@ -503,7 +444,6 @@ void main() {
         final again = await provider.finalizePendingSleepOnUserPresent(
           settings: alarmSettings,
           activeSchedule: schedule,
-          onAutoStoppedUnattended: () {},
           uid: 'uid-test',
           historyProvider: history,
           reportProvider: report,
@@ -520,17 +460,24 @@ void main() {
         );
         expect(provider.isWakeAlarmOpen, isTrue);
 
-        // Pengguna mematikan alarm: audio berhenti dan ringkasan tampil.
-        await provider.dismissWakeAlarm();
+        // Pengguna mematikan alarm lewat tombol "Matikan Alarm": audio
+        // berhenti, sesi tetap tersimpan sekali, dan layar alarm tertutup.
+        final dismissed = await provider.dismissWakeAlarmAndSave(
+          uid: 'uid-test',
+          historyProvider: history,
+          reportProvider: report,
+        );
         await pumpEventQueue(times: 10);
+        expect(dismissed.id, record.id);
         expect(provider.isWakeAlarmOpen, isFalse);
         expect(audioService.isPlaying('alarm-1', 'wake-alarm'), isFalse);
+        expect(history.records, hasLength(1));
 
-        // Trigger hadir lagi setelah alarm dimatikan: hanya ringkasan, tanpa alarm.
+        // Trigger hadir lagi setelah alarm dimatikan: tidak memutar alarm lagi
+        // dan tidak mencatat ganda.
         final afterDismiss = await provider.finalizePendingSleepOnUserPresent(
           settings: alarmSettings,
           activeSchedule: schedule,
-          onAutoStoppedUnattended: () {},
           uid: 'uid-test',
           historyProvider: history,
           reportProvider: report,
@@ -538,16 +485,12 @@ void main() {
         );
         expect(afterDismiss!.durationLabel, '3j 38m');
         expect(provider.isWakeAlarmOpen, isFalse);
-        expect(provider.isWakeSummaryOpen, isTrue);
         expect(history.records, hasLength(1));
-
-        provider.dismissWakeSummary();
-        expect(provider.isWakeSummaryOpen, isFalse);
       },
     );
 
     test(
-      'tiba di jam bangun setelah batas repeat terlewati: alarm tidak berbunyi dan tidur langsung dicatat',
+      'alarm tetap berbunyi sekali tanpa batas walau tiba jauh setelah jam bangun, lalu Matikan Alarm menyimpan sesi',
       () async {
         await provider.enterSleepLock(
           activeSchedule: schedule,
@@ -556,176 +499,34 @@ void main() {
           startAt: DateTime(2026, 1, 1, 1, 35),
         );
 
-        // Batas alarm 05:25; tiba pukul 05:30.
         final record = await provider.handleWakeTimeArrived(
           settings: alarmSettings,
           activeSchedule: schedule,
-          onAutoStoppedUnattended: () {},
-          uid: 'uid-test',
-          historyProvider: history,
-          reportProvider: report,
-          reachedAt: DateTime(2026, 1, 1, 5, 30),
+          reachedAt: DateTime(2026, 1, 2, 12, 0),
         );
         await pumpEventQueue(times: 20);
 
-        expect(record, isNotNull);
-        expect(record!.bedtime, '01:35');
-        expect(record.waketime, '05:30');
-        expect(record.durationLabel, '3j 55m');
+        expect(record, isNull);
+        expect(provider.pendingSleep, isNotNull);
+        expect(provider.isWakeAlarmOpen, isTrue);
+        expect(audioService.isPlaying('alarm-1', 'wake-alarm'), isTrue);
+        expect(history.records, isEmpty);
+
+        final dismissed = await provider.dismissWakeAlarmAndSave(
+          uid: 'uid-test',
+          historyProvider: history,
+          reportProvider: report,
+        );
+        await pumpEventQueue(times: 10);
+
+        expect(dismissed.bedtime, '01:35');
         expect(provider.pendingSleep, isNull);
         expect(provider.isWakeAlarmOpen, isFalse);
-        expect(provider.isWakeSummaryOpen, isTrue);
         expect(audioService.isPlaying('alarm-1', 'wake-alarm'), isFalse);
-        expect(
-          fakePlatform.players.where((player) => player.playCalls > 0),
-          isEmpty,
-        );
         expect(history.records, hasLength(1));
         expect(report.hasData, isTrue);
         expect(cache.getPendingSleep(), isNull);
         expect(cache.getActiveSession(), isNull);
-      },
-    );
-
-    test('repeat forever tetap membunyikan alarm walau tiba jauh setelah jam bangun',
-        () async {
-      const foreverSettings = AppSettings(
-        deviceAdmin: true,
-        wakeAlarmEnabled: true,
-        repeatCount: 'forever',
-      );
-      await provider.enterSleepLock(
-        activeSchedule: schedule,
-        settings: foreverSettings,
-        onRequestAdminPermission: () async => true,
-        startAt: DateTime(2026, 1, 1, 1, 35),
-      );
-
-      final record = await provider.handleWakeTimeArrived(
-        settings: foreverSettings,
-        activeSchedule: schedule,
-        onAutoStoppedUnattended: () {},
-        reachedAt: DateTime(2026, 1, 2, 12, 0),
-      );
-      await pumpEventQueue(times: 20);
-
-      expect(record, isNull);
-      expect(provider.pendingSleep, isNotNull);
-      expect(provider.isWakeAlarmOpen, isTrue);
-      expect(audioService.isPlaying('alarm-1', 'wake-alarm'), isTrue);
-      expect(history.records, isEmpty);
-    });
-  });
-
-  group('Snooze alarm bangun & batas repeat', () {
-    const snoozeSettings = AppSettings(
-      deviceAdmin: true,
-      wakeAlarmEnabled: true,
-      snoozeMinutes: 5,
-      repeatCount: '3',
-    );
-
-    test(
-      'snooze menjadwalkan alarm tunda dan replay masih dalam batas; melewati batas menghentikan alarm',
-      () async {
-        final now = DateTime.now();
-        final startMs = now.subtract(const Duration(hours: 2)).millisecondsSinceEpoch;
-        final wakeTargetMs = now.subtract(const Duration(seconds: 5)).millisecondsSinceEpoch;
-        final wakeLimitMs = now.add(const Duration(minutes: 5)).millisecondsSinceEpoch;
-
-        await provider.handleWakeTimeArrived(
-          settings: snoozeSettings,
-          activeSchedule: schedule,
-          onAutoStoppedUnattended: () {},
-          uid: 'uid-test',
-          historyProvider: history,
-          reportProvider: report,
-          reachedAt: now,
-          nativeInfo: {
-            'startTimeMs': startMs,
-            'bedtime': DateFormatters.formatHHMM(
-              DateTime.fromMillisecondsSinceEpoch(startMs),
-            ),
-            'waketime': '05:10',
-            'wakeTargetMs': wakeTargetMs,
-            'wakeLimitMs': wakeLimitMs,
-            'scheduleId': 'sch-ujian',
-          },
-        );
-        await pumpEventQueue(times: 20);
-        expect(provider.pendingSleep, isNotNull);
-        expect(provider.isWakeAlarmOpen, isTrue);
-
-        await provider.snoozeWakeAlarm(onSnoozeExpired: () {});
-        await pumpEventQueue(times: 10);
-
-        expect(provider.isWakeAlarmOpen, isFalse);
-        expect(audioService.isPlaying('alarm-1', 'wake-alarm'), isFalse);
-        expect(fakePlugin.zonedCalls, hasLength(1));
-        final snoozeCall = fakePlugin.zonedCalls.single;
-        expect(snoozeCall.id, 1003);
-        expect(snoozeCall.title, 'Alarm Tunda Sleeply');
-        expect(
-          snoozeCall.body,
-          'Waktu tunda 5 menit selesai. Waktunya bangun!',
-        );
-        expect(snoozeCall.payload, 'sleeply.snooze');
-
-        // Masih dalam batas wakeLimitMs: alarm berbunyi lagi.
-        await provider.triggerSnoozedWakeAlarm(
-          settings: snoozeSettings,
-          activeSchedule: schedule,
-          onAutoStoppedUnattended: () {},
-        );
-        await pumpEventQueue(times: 20);
-        expect(provider.isWakeAlarmOpen, isTrue);
-        expect(audioService.isPlaying('alarm-1', 'wake-alarm'), isTrue);
-      },
-    );
-
-    test(
-      'triggerSnoozedWakeAlarm setelah batas repeat berakhir tidak membunyikan alarm',
-      () async {
-        final now = DateTime.now();
-        final startMs = now.subtract(const Duration(hours: 3)).millisecondsSinceEpoch;
-        final wakeTargetMs = now.subtract(const Duration(minutes: 10)).millisecondsSinceEpoch;
-        final wakeLimitMs = now.subtract(const Duration(minutes: 1)).millisecondsSinceEpoch;
-
-        final record = await provider.handleWakeTimeArrived(
-          settings: snoozeSettings,
-          activeSchedule: schedule,
-          onAutoStoppedUnattended: () {},
-          uid: 'uid-test',
-          historyProvider: history,
-          reportProvider: report,
-          reachedAt: now,
-          nativeInfo: {
-            'startTimeMs': startMs,
-            'bedtime': '01:35',
-            'waketime': '05:10',
-            'wakeTargetMs': wakeTargetMs,
-            'wakeLimitMs': wakeLimitMs,
-            'scheduleId': 'sch-ujian',
-          },
-        );
-        expect(record, isNotNull);
-        expect(provider.isWakeAlarmOpen, isFalse);
-        expect(provider.isWakeSummaryOpen, isTrue);
-        expect(provider.lastWakeRecord, isNotNull);
-
-        await provider.triggerSnoozedWakeAlarm(
-          settings: snoozeSettings,
-          activeSchedule: schedule,
-          onAutoStoppedUnattended: () {},
-        );
-        await pumpEventQueue(times: 20);
-
-        expect(provider.isWakeAlarmOpen, isFalse);
-        expect(audioService.isPlaying('alarm-1', 'wake-alarm'), isFalse);
-        expect(
-          fakePlatform.players.where((player) => player.playCalls > 0),
-          isEmpty,
-        );
         expect(fakePlugin.zonedCalls, isEmpty);
       },
     );

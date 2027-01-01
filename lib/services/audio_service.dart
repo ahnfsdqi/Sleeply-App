@@ -13,11 +13,14 @@ import 'itunes_service.dart';
 class SleepAudioService extends ChangeNotifier {
   SleepAudioService(this._itunesService) {
     _processingStateSub = _player.processingStateStream.listen((state) {
-      // Pengaman tambahan: bila platform mengirim status completed pada track
-      // yang wajib loop penuh (LoopMode.one / setara ReleaseMode.loop),
-      // putar ulang dari awal agar musik tidur tidak pernah berhenti.
-      if (state == ProcessingState.completed && _loopCurrent && !_disposed) {
+      if (state != ProcessingState.completed || _disposed) return;
+      // Track yang memang wajib loop (alarm bangun) diulang dari awal agar
+      // tetap berbunyi sampai dimatikan. Track sekali putar (musik tidur)
+      // dihentikan bersih lalu ditandai selesai.
+      if (_loopCurrent) {
         unawaited(_restartLoop());
+      } else {
+        unawaited(_handleTrackCompleted());
       }
     });
   }
@@ -31,6 +34,8 @@ class SleepAudioService extends ChangeNotifier {
   String? _playingId;
   String? _playingContext;
   String? _loadingContext;
+  String? _completedId;
+  String? _completedContext;
 
   bool _isOfflineFallback = false;
   bool _loopCurrent = false;
@@ -38,7 +43,6 @@ class SleepAudioService extends ChangeNotifier {
 
   Timer? _fadeTimer;
   Timer? _previewStopTimer;
-  Timer? _alarmSafetyTimer;
 
   int _operationId = 0;
 
@@ -50,6 +54,12 @@ class SleepAudioService extends ChangeNotifier {
 
   bool isPlaying(String id, String context) {
     return _playingId == id && _playingContext == context;
+  }
+
+  /// True bila track [id] pada [context] sudah selesai diputar satu kali
+  /// penuh (mode sekali putar, bukan loop).
+  bool isCompleted(String id, String context) {
+    return _completedId == id && _completedContext == context;
   }
 
   bool isLoading(String context) {
@@ -147,7 +157,9 @@ class SleepAudioService extends ChangeNotifier {
 
       if (!_isCurrentOperation(operationId)) return;
 
-      // Loop penuh selama Sleep Lock (LoopMode.one setara ReleaseMode.loop).
+      // LoopMode.off = ReleaseMode.release: lagu diputar satu kali lalu
+      // berhenti bersih (musik tidur), sedangkan loop=true untuk kebutuhan
+      // lain seperti pengulangan nada.
       await _player.setLoopMode(loop ? LoopMode.one : LoopMode.off);
       _loopCurrent = loop;
 
@@ -256,17 +268,13 @@ class SleepAudioService extends ChangeNotifier {
 
   /// Memutar nada alarm bangun.
   ///
-  /// Saat [loop] aktif, nada berbunyi terus-menerus sampai pengguna mematikan
-  /// alarm (atau musik dihentikan lewat [stopAll]); `repeatCount` adalah
-  /// jumlah snooze yang dikelola `SleepSessionProvider` (batas
-  /// `wakeTarget + repeatCount * snoozeMinutes`), bukan jumlah putar nada.
-  /// Pengaman terakhir: alarm berhenti otomatis setelah 60 menit.
+  /// Saat [loop] aktif, nada berbunyi terus-menerus tanpa batas sampai
+  /// pengguna menekan "Matikan Alarm" di [WakeAlarmScreen] (atau audio
+  /// dihentikan eksplisit lewat [stopAll]).
   Future<void> playWakeAlarm(
     WakeAlarmTone tone, {
     required String context,
     bool loop = false,
-    String repeatCount = '3',
-    VoidCallback? onAutoStopUnattended,
   }) async {
     await stopAll();
 
@@ -309,12 +317,9 @@ class SleepAudioService extends ChangeNotifier {
           }
         });
       } else {
-        _attachAlarmRepeatGuards(
-          tone: tone,
-          context: context,
-          repeatCount: repeatCount,
-          operationId: operationId,
-          onAutoStopUnattended: onAutoStopUnattended,
+        debugPrint(
+          'SleepAudioService: alarm loop aktif, '
+          'berbunyi terus sampai pengguna menekan Matikan Alarm.',
         );
       }
     } catch (e) {
@@ -341,35 +346,36 @@ class SleepAudioService extends ChangeNotifier {
     }
   }
 
-  // ============================================================
-  // ALARM REPEAT GUARDS
-  // ============================================================
+  /// Menghentikan pemutaran secara bersih saat lagu sekali putar selesai
+  /// dan menandai track tersebut sebagai selesai diputar.
+  Future<void> _handleTrackCompleted() async {
+    if (_disposed) return;
+    final id = _playingId;
+    final context = _playingContext;
+    if (id == null || context == null) return;
+    final operationId = _operationId;
 
-  void _attachAlarmRepeatGuards({
-    required WakeAlarmTone tone,
-    required String context,
-    required String repeatCount,
-    required int operationId,
-    VoidCallback? onAutoStopUnattended,
-  }) {
-    // Alarm yang sedang berbunyi TIDAK boleh berhenti sendiri setelah
-    // beberapa siklus nada: pengguna harus mematikannya (atau menjeda lewat
-    // snooze). Batas repeat/snooze dihitung oleh SleepSessionProvider.
-    // `tone` dan `repeatCount` dipertahankan untuk kompatibilitas signature.
-    assert(tone.cycleMs > 0);
-    debugPrint(
-      'SleepAudioService: alarm loop aktif (repeatCount=$repeatCount), '
-      'berbunyi sampai dimatikan atau safety cap 60 menit.',
-    );
+    _fadeTimer?.cancel();
+    _fadeTimer = null;
+    _previewStopTimer?.cancel();
+    _previewStopTimer = null;
 
-    // Pengaman terakhir: hentikan alarm tanpa disentuh setelah 60 menit.
-    _alarmSafetyTimer = Timer(const Duration(minutes: 60), () {
-      if (_isCurrentOperation(operationId) && _playingContext == context) {
-        unawaited(stopAll());
+    try {
+      await _player.stop();
+    } catch (_) {
+      // Abaikan error ketika player sudah berhenti.
+    }
 
-        onAutoStopUnattended?.call();
-      }
-    });
+    if (!_isCurrentOperation(operationId)) return;
+
+    _loopCurrent = false;
+    _loadingContext = null;
+    _playingId = null;
+    _playingContext = null;
+    _isOfflineFallback = false;
+    _completedId = id;
+    _completedContext = context;
+    notifyListeners();
   }
 
   // ============================================================
@@ -435,16 +441,16 @@ class SleepAudioService extends ChangeNotifier {
     // Menghentikan semua timer.
     _fadeTimer?.cancel();
     _previewStopTimer?.cancel();
-    _alarmSafetyTimer?.cancel();
 
     _fadeTimer = null;
     _previewStopTimer = null;
-    _alarmSafetyTimer = null;
 
     // Reset status pemutaran.
     _playingId = null;
     _playingContext = null;
     _loadingContext = null;
+    _completedId = null;
+    _completedContext = null;
     _isOfflineFallback = false;
 
     try {
@@ -471,11 +477,9 @@ class SleepAudioService extends ChangeNotifier {
 
     _fadeTimer?.cancel();
     _previewStopTimer?.cancel();
-    _alarmSafetyTimer?.cancel();
 
     _fadeTimer = null;
     _previewStopTimer = null;
-    _alarmSafetyTimer = null;
 
     unawaited(_processingStateSub?.cancel());
     unawaited(_player.dispose());

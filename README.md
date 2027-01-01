@@ -43,7 +43,7 @@ Aplikasi ini mengintegrasikan layanan cloud Firebase untuk autentikasi dan sinkr
 - Penjadwalan Sleep Lock menggunakan **Android AlarmManager** melalui `SleepLockAlarmScheduler` dan `SleepLockAlarmReceiver`, dengan dukungan exact alarm dan fallback inexact untuk Android 12+.
 - **Foreground Service** `SleepLockGuardService` menjaga Sleep Lock tetap aktif dan mengembalikan layar Sleep Well ke depan saat layar dinyalakan atau perangkat dibuka kembali.
 - Pengingat tidur sebelum jadwal dan alarm bangun menggunakan `flutter_local_notifications` dengan zona waktu `Asia/Jakarta`.
-- Pengaturan pengingat (termasuk interval kustom), snooze, dan pengulangan alarm (**3 kali**, **5 kali**, atau **terus menerus** dengan pengaman maksimal 60 menit).
+- Pengaturan pengingat tidur melalui bottom sheet **Notifikasi Pengingat** dengan wheel picker 1–60 menit sebelum Sleep Lock.
 
 ### 3. Layar Kunci "Sleep Well" & Device Admin
 
@@ -53,13 +53,13 @@ Aplikasi ini mengintegrasikan layanan cloud Firebase untuk autentikasi dan sinkr
 - **Math Unlock** untuk keluar dari Sleep Lock secara terkontrol:
   - Kondisi lembur (< 60 menit): pilihan **Tunda 60 Menit** atau **Batalkan Sesi**.
   - Kondisi bangun lebih awal (≥ 60 menit): pilihan **Akhiri & Simpan Sesi Tidur** atau **Koreksi Jam Mulai** dengan pratinjau durasi real-time.
-- Alarm bangun dengan snooze yang dapat disesuaikan, pemutaran nada alarm berulang, dan pencatatan riwayat tidur otomatis setelah sesi selesai.
+- Alarm bangun layar penuh `WakeAlarmScreen`: nada alarm berbunyi sekali pada jam bangun target sampai tombol **Matikan Alarm** ditekan, lalu tidur dicatat dan pengguna kembali ke Dashboard.
 - Pemulihan sesi Sleep Lock aktif dari penyimpanan lokal setelah aplikasi ditutup paksa atau proses dihentikan sistem.
 
 ### 4. Musik Relaksasi Jamendo API + Mode Bawaan Offline
 
 - Pencarian musik instrumental melalui **Jamendo API v3** dengan filter durasi 120–300 detik, metadata artis/genre, artwork, dan tautan sumber lagu.
-- Pemutaran streaming menggunakan `just_audio` dengan dukungan fade-in dan pemutaran berulang selama sesi tidur.
+- Pemutaran streaming menggunakan `just_audio` dengan dukungan fade-in; musik tidur diputar **sekali saja tanpa loop** lalu berhenti bersih dan status kartu musik berubah menjadi **Selesai diputar (1x putar)**.
 - **Lima lagu tidur offline bawaan** yang disintesis langsung di perangkat menggunakan `WavSynthesizer` (PCM WAV 22.050 Hz):
   - Hujan Malam Tenang
   - Ombak Laut Lembut
@@ -67,7 +67,7 @@ Aplikasi ini mengintegrasikan layanan cloud Firebase untuk autentikasi dan sinkr
   - Lo-fi Sleep Beats Offline
   - Nada Meditasi Hangat
 - Fallback otomatis ke musik offline apabila perangkat tidak memiliki koneksi internet, permintaan API gagal/timeout, atau streaming tidak dapat diputar.
-- **10 nada alarm bangun** yang dapat dipilih dan diputar ulang sesuai pengaturan pengulangan alarm.
+- **10 nada alarm bangun** yang dapat dipilih dan diputar berulang sampai pengguna menekan **Matikan Alarm**.
 
 ### 5. Pelacakan, Laporan & Grafik Durasi Tidur Real-Time
 

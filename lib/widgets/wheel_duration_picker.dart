@@ -196,7 +196,7 @@ class _WheelDurationPickerState extends State<WheelDurationPicker> {
   }
 }
 
-/// Wheel picker kustom 1-60 menit untuk jeda pengingat dan interval tunda.
+/// Wheel picker kustom 1-60 menit untuk jeda pengingat sebelum Sleep Lock.
 class WheelMinutesPicker extends StatefulWidget {
   const WheelMinutesPicker({
     super.key,

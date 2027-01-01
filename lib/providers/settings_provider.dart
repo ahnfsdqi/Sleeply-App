@@ -42,12 +42,6 @@ class SettingsProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> toggleNotifications() async {
-    _settings = _settings.copyWith(notifications: !_settings.notifications);
-    await _cache.saveSettings(_settings);
-    notifyListeners();
-  }
-
   Future<void> toggleTheme() async {
     _settings = _settings.copyWith(
       themeMode: _settings.isDark ? 'light' : 'dark',
@@ -63,17 +57,11 @@ class SettingsProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> updateNotifAlarmSettings({
-    required int reminderMinutes,
-    required bool wakeAlarmEnabled,
-    required int snoozeMinutes,
-    required String repeatCount,
-  }) async {
+  /// Memperbarui jeda pengingat tidur (1-60 menit sebelum Sleep Lock).
+  Future<void> updateReminderMinutes(int minutes) async {
     _settings = _settings.copyWith(
-      reminderMinutes: reminderMinutes.clamp(1, 180),
-      wakeAlarmEnabled: wakeAlarmEnabled,
-      snoozeMinutes: snoozeMinutes.clamp(1, 60),
-      repeatCount: repeatCount,
+      notifications: true,
+      reminderMinutes: minutes.clamp(1, 60),
     );
     await _cache.saveSettings(_settings);
     notifyListeners();

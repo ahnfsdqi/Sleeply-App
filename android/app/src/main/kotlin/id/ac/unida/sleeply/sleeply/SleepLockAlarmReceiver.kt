@@ -113,24 +113,10 @@ class SleepLockAlarmReceiver : BroadcastReceiver() {
                     return
                 }
 
-                // 3) Batasi alarm sesuai repeat/snooze:
-                //    batas = wakeTarget + repeatCount * snoozeInterval.
-                //    Bila sudah terlewat, JANGAN bunyikan alarm atau tampilkan
-                //    layar alarm/lockscreen lagi; selesaikan sesi pending
-                //    dengan waktu sekarang dan tampilkan ringkasan saja.
-                val limitMs =
-                    (snapshot["wakeLimitMs"] as? Number)?.toLong() ?: 0L
-                val withinWindow = limitMs <= 0L || now <= limitMs
-                if (!withinWindow) {
-                    SleepLockGuardService.clearWakeAlertNotification(context)
-                    SleepLockGuardService.markUserPresentIfPending(context, now)
-                    SleepLockGuardService.bringWakeSummaryToFront(context)
-                    return
-                }
-
-                // 4) Tampilkan notifikasi full-screen dan tarik MainActivity
+                // 3) Tampilkan notifikasi full-screen dan tarik MainActivity
                 //    ke depan dengan route alarm bangun agar Flutter keluar
-                //    dari SleepLockScreen ke Dashboard + memutar nada alarm.
+                //    dari SleepLockScreen dan menampilkan WakeAlarmScreen
+                //    penuh sambil memutar nada alarm berulang.
                 SleepLockGuardService.showWakeAlarmAlert(
                     context,
                     scheduleId = scheduleId,

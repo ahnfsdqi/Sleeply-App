@@ -81,7 +81,7 @@ void main() {
       expect(args['uid'], 'uid-1');
     });
 
-    test('scheduleWakeAlarm mengirim seluruh data sesi & batas alarm', () async {
+    test('scheduleWakeAlarm mengirim seluruh data sesi tanpa batas alarm', () async {
       await service.scheduleWakeAlarm(
         triggerAtMs: 1767213000000,
         scheduleId: 'sch-1',
@@ -89,7 +89,6 @@ void main() {
         startTimeMs: 1767197700000,
         bedtime: '01:35',
         waketime: '05:10',
-        wakeLimitMs: 1767213900000,
       );
 
       expect(calls.single.method, 'scheduleWakeAlarm');
@@ -100,17 +99,15 @@ void main() {
         'startTimeMs': 1767197700000,
         'bedtime': '01:35',
         'waketime': '05:10',
-        'wakeLimitMs': 1767213900000,
       });
     });
 
-    test('savePendingSleep mengirim batas alarm 0 saat tanpa batas', () async {
+    test('savePendingSleep mengirim data sesi pending', () async {
       await service.savePendingSleep(
         startTimeMs: 100,
         bedtime: '22:00',
         waketime: '05:00',
         wakeTargetMs: 200,
-        wakeLimitMs: null,
         scheduleId: 'sch-1',
       );
 
@@ -120,7 +117,6 @@ void main() {
         'bedtime': '22:00',
         'waketime': '05:00',
         'wakeTargetMs': 200,
-        'wakeLimitMs': 0,
         'scheduleId': 'sch-1',
       });
     });
@@ -292,7 +288,7 @@ void main() {
 
       await simulateNativeCall('wakeAlarmTriggered', {
         'wakeTargetMs': 456,
-        'withinWakeWindow': true,
+        'scheduleId': 'sch-1',
       });
       await simulateNativeCall('wakeSummaryTriggered', {
         'startTimeMs': 100,
@@ -300,7 +296,7 @@ void main() {
       });
 
       expect(wakeEvents, [
-        {'wakeTargetMs': 456, 'withinWakeWindow': true},
+        {'wakeTargetMs': 456, 'scheduleId': 'sch-1'},
       ]);
       expect(summaryEvents, [
         {'startTimeMs': 100, 'presentAtMs': 400},

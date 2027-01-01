@@ -13,18 +13,17 @@ import '../providers/schedule_provider.dart';
 import '../providers/settings_provider.dart';
 import '../providers/sleep_session_provider.dart';
 import '../services/device_admin_service.dart';
-import '../services/notification_service.dart';
 import '../theme/sleeply_theme.dart';
 import '../utils/date_formatters.dart';
 import '../widgets/modals/confirm_dialog.dart';
 import '../widgets/modals/device_admin_modal.dart';
 import '../widgets/modals/profile_edit_modal.dart';
+import '../widgets/modals/reminder_modal.dart';
 import '../widgets/modals/sleep_goal_modal.dart';
 import '../widgets/modals/sleep_lock_permission_modal.dart';
 import '../widgets/sleeply_button.dart';
 import '../widgets/sleeply_card.dart';
 import '../widgets/sleeply_toast.dart';
-import 'notif_alarm_settings_screen.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({
@@ -197,44 +196,44 @@ class SettingsScreen extends StatelessWidget {
               const SizedBox(height: 10),
               const _SleepLockPermissionSummaryTile(),
               const SizedBox(height: 10),
-              _SettingsSwitchTile(
+              _SettingsActionTile(
                 icon: LucideIcons.bell,
                 iconBg: SleeplyColors.accentYellow,
                 iconFg: SleeplyColors.ink,
                 title: 'Notifikasi Pengingat',
-                subtitle: settings.notifications
-                    ? 'Pengingat ${settings.reminderMinutes} mnt sebelum tidur - Alarm ${settings.wakeAlarmEnabled ? 'aktif' : 'nonaktif'}.'
-                    : 'Notifikasi nonaktif - Alarm ${settings.wakeAlarmEnabled ? 'aktif' : 'nonaktif'}.',
-                value: settings.notifications,
-                onTapBody: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => const NotifAlarmSettingsScreen(),
-                  ),
+                subtitle:
+                    'Atur pengingat ${settings.reminderMinutes} menit sebelum Sleep Lock dimulai.',
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: SleeplyColors.purplePillBg,
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(
+                          color: SleeplyColors.accentPurple.withValues(
+                            alpha: 0.4,
+                          ),
+                        ),
+                      ),
+                      child: Text(
+                        '${settings.reminderMinutes} Mnt',
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w800,
+                          color: SleeplyColors.purplePillFg,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    const Icon(LucideIcons.chevronRight, size: 16),
+                  ],
                 ),
-                onChanged: (_) async {
-                  final notifService = context.read<NotificationService>();
-                  final scheduleProvider = context.read<ScheduleProvider>();
-
-                  await settingsProv.toggleNotifications();
-
-                  if (settingsProv.settings.notifications) {
-                    await notifService.requestNotificationPermission();
-                  }
-
-                  final synced = await scheduleProvider.refreshScheduling(
-                    settingsProv.settings,
-                  );
-
-                  if (!context.mounted) return;
-
-                  final message = !settingsProv.settings.notifications
-                      ? 'Notifikasi pengingat dimatikan'
-                      : synced
-                      ? 'Notifikasi pengingat diaktifkan dan dijadwalkan'
-                      : 'Izin notifikasi belum aktif. Periksa Pengaturan Android.';
-
-                  showSleeplyToast(context, message);
-                },
+                onTap: () => showReminderModal(context),
               ),
               const SizedBox(height: 10),
               _SettingsSwitchTile(
@@ -501,7 +500,6 @@ class _SettingsSwitchTile extends StatelessWidget {
     required this.subtitle,
     required this.value,
     required this.onChanged,
-    this.onTapBody,
     this.activeTrackColor = SleeplyColors.catGreen,
   });
 
@@ -512,7 +510,6 @@ class _SettingsSwitchTile extends StatelessWidget {
   final String subtitle;
   final bool value;
   final ValueChanged<bool> onChanged;
-  final VoidCallback? onTapBody;
   final Color activeTrackColor;
 
   @override
@@ -522,53 +519,34 @@ class _SettingsSwitchTile extends StatelessWidget {
       padding: const EdgeInsets.all(12),
       child: Row(
         children: [
+          Container(
+            width: 40,
+            height: 40,
+            decoration: BoxDecoration(
+              color: iconBg,
+              shape: BoxShape.circle,
+              border: Border.all(color: SleeplyColors.ink, width: 1.5),
+            ),
+            child: Icon(icon, size: 17, color: iconFg),
+          ),
+          const SizedBox(width: 12),
           Expanded(
-            child: InkWell(
-              onTap: onTapBody,
-              child: Row(
-                children: [
-                  Container(
-                    width: 40,
-                    height: 40,
-                    decoration: BoxDecoration(
-                      color: iconBg,
-                      shape: BoxShape.circle,
-                      border: Border.all(color: SleeplyColors.ink, width: 1.5),
-                    ),
-                    child: Icon(icon, size: 17, color: iconFg),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Flexible(
-                              child: Text(
-                                title,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: Theme.of(context).textTheme.titleMedium
-                                    ?.copyWith(fontSize: 13.5),
-                              ),
-                            ),
-                            if (onTapBody != null) ...[
-                              const SizedBox(width: 4),
-                              const Icon(LucideIcons.chevronRight, size: 14),
-                            ],
-                          ],
-                        ),
-                        Text(
-                          subtitle,
-                          style: Theme.of(context).textTheme.bodySmall
-                              ?.copyWith(fontSize: 11),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.titleMedium
+                      ?.copyWith(fontSize: 13.5),
+                ),
+                Text(
+                  subtitle,
+                  style: Theme.of(context).textTheme.bodySmall
+                      ?.copyWith(fontSize: 11),
+                ),
+              ],
             ),
           ),
           const SizedBox(width: 8),

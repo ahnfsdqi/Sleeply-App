@@ -102,7 +102,7 @@ class _SplashScreenState extends State<SplashScreen> {
     final deviceAdmin = context.read<DeviceAdminService>();
 
     // 1) HP baru dibuka (ACTION_USER_PRESENT): tutup sesi pending dengan
-    //    waktu unlock dan tampilkan ringkasan Dashboard tanpa alarm.
+    //    waktu unlock.
     final wakeSummaryTrigger =
         await deviceAdmin.consumeWakeSummaryTrigger() ??
         await deviceAdmin.takeStashedWakeSummaryTrigger();
@@ -112,8 +112,8 @@ class _SplashScreenState extends State<SplashScreen> {
       return;
     }
 
-    // 2) Alarm bangun native tiba lebih dulu: lepas Sleep Lock; provider
-    //    menentukan apakah alarm masih dalam batas repeat/snooze.
+    // 2) Alarm bangun native tiba lebih dulu: lepas Sleep Lock dan buka
+    //    layar alarm penuh WakeAlarmScreen.
     final wakeTrigger =
         await deviceAdmin.consumeWakeAlarmTrigger() ??
         await deviceAdmin.takeStashedWakeAlarmTrigger();
@@ -125,8 +125,7 @@ class _SplashScreenState extends State<SplashScreen> {
     }
 
     // 3) Snapshot native: bila jam bangun sudah lewat tetapi aplikasi mati,
-    //    jangan kembalikan Sleep Lock/layar alarm. Catat sesi & tampilkan
-    //    ringkasan saat aplikasi dibuka.
+    //    jangan kembalikan Sleep Lock. Catat sesi saat aplikasi dibuka.
     final snapshot = await deviceAdmin.getPendingSleepSnapshot();
     final nowMs = DateTime.now().millisecondsSinceEpoch;
     var snapshotActive = false;

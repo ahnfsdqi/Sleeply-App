@@ -248,7 +248,6 @@ class DeviceAdminService {
     int? startTimeMs,
     String? bedtime,
     String? waketime,
-    int? wakeLimitMs,
   }) async {
     try {
       await _channel.invokeMethod<void>('scheduleWakeAlarm', {
@@ -258,7 +257,6 @@ class DeviceAdminService {
         'startTimeMs': startTimeMs,
         'bedtime': bedtime,
         'waketime': waketime,
-        'wakeLimitMs': wakeLimitMs,
       });
     } on MissingPluginException {
       // Non-Android memakai timer Flutter.
@@ -303,7 +301,7 @@ class DeviceAdminService {
   }
 
   /// Mengambil trigger "user present" (HP dibuka) yang membawa data sesi
-  /// tidur pending (jam mulai, jam bangun jadwal, batas alarm, waktu unlock).
+  /// tidur pending (jam mulai, jam bangun jadwal, waktu unlock).
   Future<Map<String, dynamic>?> consumeWakeSummaryTrigger() async {
     try {
       final raw = await _channel.invokeMethod<dynamic>(
@@ -328,14 +326,13 @@ class DeviceAdminService {
     }
   }
 
-  /// Menyimpan sesi tidur pending (jam mulai, jam bangun jadwal, batas alarm)
+  /// Menyimpan sesi tidur pending (jam mulai, jam bangun jadwal)
   /// ke penyimpanan native agar tetap tersedia saat aplikasi mati.
   Future<void> savePendingSleep({
     required int startTimeMs,
     required String bedtime,
     required String waketime,
     required int wakeTargetMs,
-    int? wakeLimitMs,
     String? scheduleId,
   }) async {
     try {
@@ -344,7 +341,6 @@ class DeviceAdminService {
         'bedtime': bedtime,
         'waketime': waketime,
         'wakeTargetMs': wakeTargetMs,
-        'wakeLimitMs': wakeLimitMs ?? 0,
         'scheduleId': scheduleId,
       });
     } on MissingPluginException {

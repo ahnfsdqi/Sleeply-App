@@ -20,8 +20,8 @@ Aplikasi menggunakan pola **Layered Architecture + ChangeNotifier State Manageme
    - `firestore_service.dart`: CRUD penuh koleksi `schedules` dan `sleep_history`, pagination `limit(8)` + `startAfterDocument`, serta aktivasi `Settings(persistenceEnabled: true)` untuk Firestore Offline Persistence.
    - `local_cache_service.dart`: Pembungkus `SharedPreferences` untuk caching offline jadwal, riwayat, pengaturan, preferensi iTunes, dan sesi Sleep Lock aktif (BB-07).
    - `itunes_service.dart`: Klien REST `http` ke `https://itunes.apple.com/search` (country=ID, media=music, entity=song) + caching metadata & timeout 3 detik.
-   - `audio_service.dart`: Pemutaran pratinjau iTunes & musik tidur loop via `just_audio` dengan fade-in, generator audio relaksasi lokal WAV untuk fallback offline (BB-09), serta pembangkit nada alarm bangun (10 karakter nada).
-   - `notification_service.dart`: Implementasi `flutter_local_notifications` + `timezone` untuk pengingat sebelum tidur (5/10/15/30/60 mnt atau kustom 1-60 mnt) dan alarm bangun (Snooze & Repeat).
+   - `audio_service.dart`: Pemutaran pratinjau iTunes & musik tidur sekali putar (`LoopMode.off`) via `just_audio` dengan fade-in, generator audio relaksasi lokal WAV untuk fallback offline (BB-09), serta pembangkit nada alarm bangun yang loop terus-menerus sampai tombol **Matikan Alarm** ditekan (10 karakter nada).
+   - `notification_service.dart`: Implementasi `flutter_local_notifications` + `timezone` untuk pengingat sebelum tidur (1-60 mnt) dan alarm bangun sekali pada jam bangun target.
    - `device_admin_service.dart`: `MethodChannel('id.ac.unida.sleeply/device_admin')` ke native Android `DevicePolicyManager` (`lockNow()`, `isAdminActive()`, `requestAdmin()`, `removeAdmin()`).
 4. **Domain / Model Layer (`lib/models/`, `lib/utils/sleep_validators.dart`)**
    - Model immutable dengan serialisasi JSON & Firestore `Map<String, dynamic>`: `UserProfile`, `SleepSchedule`, `SleepRecord`, `ItunesTrack`, `WakeAlarmTone`, `AppSettings`, `ActiveSleepSession`.
@@ -39,7 +39,7 @@ Aplikasi menggunakan pola **Layered Architecture + ChangeNotifier State Manageme
 | `google_sign_in` | Alur login akun Google native |
 | `shared_preferences` | Caching lokal data, preferensi tema/target, dan pemulihan sesi Sleep Lock (BB-07) |
 | `http` | Request REST API ke iTunes Search API |
-| `just_audio` | Pemutar audio preview iTunes, musik tidur loop dengan fade-in, fallback relaksasi offline, dan nada alarm |
+| `just_audio` | Pemutar audio preview iTunes, musik tidur sekali putar dengan fade-in, fallback relaksasi offline, dan nada alarm loop |
 | `fl_chart` | Grafik batang interaktif durasi tidur pada halaman Laporan Tidur |
 | `flutter_local_notifications` | Pengingat lokal sebelum tidur dan notifikasi alarm bangun |
 | `timezone` | Penjadwalan notifikasi lokal presisi berdasarkan zona waktu perangkat |
@@ -100,6 +100,7 @@ lib/
 │       ├── sleep_music_picker_modal.dart
 │       ├── wake_alarm_picker_modal.dart
 │       ├── sleep_goal_modal.dart
+│       ├── reminder_modal.dart   # Bottom sheet pengingat tidur (wheel 1-60 menit)
 │       ├── report_period_modal.dart
 │       ├── profile_edit_modal.dart
 │       ├── device_admin_modal.dart
@@ -116,7 +117,6 @@ lib/
     ├── history_screen.dart
     ├── report_screen.dart
     ├── settings_screen.dart
-    ├── notif_alarm_settings_screen.dart
     ├── sleep_lock_screen.dart
     └── wake_alarm_screen.dart
 android/
@@ -143,7 +143,7 @@ test/
 3. **BB-03**: Deteksi jadwal bertabrakan (*overlap*) lintas tengah malam sebelum menyimpan atau mengaktifkan jadwal.
 4. **BB-04**: Batas target durasi tidur 4-8 jam (maksimal `08:00`; bila jam = 8, menit otomatis terkunci di `00`).
 5. **BB-05**: Math Unlock kondisi lembur (`< 60 menit` berjalan): pilihan **Tunda 60 Menit** atau **Batalkan Sesi (0j 0m)** dengan badge merah *Dibatalkan*.
-6. **BB-06**: Batas pengulangan alarm bangun (`3 kali`, `5 kali`, atau `Terus menerus` dengan pengaman maksimal 60 menit) lalu berhenti & mencatat riwayat otomatis.
+6. **BB-06**: Alarm bangun berbunyi sekali pada jam bangun target sampai pengguna menekan **Matikan Alarm** di layar penuh `WakeAlarmScreen`; sesi tidur dicatat lalu pengguna kembali ke Dashboard.
 7. **BB-07**: Pemulihan sesi Sleep Lock aktif dari cache lokal saat aplikasi dibuka ulang setelah *process kill*.
 8. **BB-08**: Pengecekan izin Android `DevicePolicyManager` sebelum Sleep Lock dimulai; bila nonaktif, tampilkan dialog izin dan lanjutkan otomatis setelah disetujui.
 9. **BB-09**: Fallback audio relaksasi lokal otomatis saat offline, iTunes Search API timeout (> 3 detik), atau preview gagal diputar.

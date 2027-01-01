@@ -141,7 +141,6 @@ class SleepLockGuardService : Service() {
         private const val KEY_SESSION_BEDTIME = "session_bedtime"
         private const val KEY_SESSION_WAKETIME = "session_waketime"
         private const val KEY_SESSION_WAKE_TARGET = "session_wake_target_ms"
-        private const val KEY_SESSION_WAKE_LIMIT = "session_wake_limit_ms"
         private const val KEY_SESSION_SCHEDULE_ID = "session_schedule_id"
 
         // Sesi tidur pending: jam bangun sudah tiba, tetapi waktu selesai
@@ -150,7 +149,6 @@ class SleepLockGuardService : Service() {
         private const val KEY_PENDING_BEDTIME = "pending_sleep_bedtime"
         private const val KEY_PENDING_WAKETIME = "pending_sleep_waketime"
         private const val KEY_PENDING_WAKE_TARGET = "pending_sleep_wake_target_ms"
-        private const val KEY_PENDING_WAKE_LIMIT = "pending_sleep_wake_limit_ms"
         private const val KEY_PENDING_SCHEDULE_ID = "pending_sleep_schedule_id"
         private const val KEY_PENDING_USER_PRESENT = "pending_sleep_user_present_ms"
         private const val KEY_PENDING_REMINDER_LOGS =
@@ -196,7 +194,6 @@ class SleepLockGuardService : Service() {
             bedtime: String?,
             waketime: String?,
             wakeTargetMs: Long,
-            wakeLimitMs: Long,
             scheduleId: String?
         ) {
             prefs(context).edit()
@@ -204,13 +201,12 @@ class SleepLockGuardService : Service() {
                 .putString(KEY_SESSION_BEDTIME, bedtime)
                 .putString(KEY_SESSION_WAKETIME, waketime)
                 .putLong(KEY_SESSION_WAKE_TARGET, wakeTargetMs)
-                .putLong(KEY_SESSION_WAKE_LIMIT, wakeLimitMs.coerceAtLeast(0L))
                 .putString(KEY_SESSION_SCHEDULE_ID, scheduleId)
                 .remove(KEY_PENDING_START)
                 .remove(KEY_PENDING_BEDTIME)
                 .remove(KEY_PENDING_WAKETIME)
                 .remove(KEY_PENDING_WAKE_TARGET)
-                .remove(KEY_PENDING_WAKE_LIMIT)
+                .remove("pending_sleep_wake_limit_ms")
                 .remove(KEY_PENDING_SCHEDULE_ID)
                 .remove(KEY_PENDING_USER_PRESENT)
                 .apply()
@@ -226,7 +222,6 @@ class SleepLockGuardService : Service() {
             bedtime: String?,
             waketime: String?,
             wakeTargetMs: Long,
-            wakeLimitMs: Long,
             scheduleId: String?
         ) {
             val p = prefs(context)
@@ -241,14 +236,12 @@ class SleepLockGuardService : Service() {
                 .putString(KEY_PENDING_BEDTIME, bedtime)
                 .putString(KEY_PENDING_WAKETIME, waketime)
                 .putLong(KEY_PENDING_WAKE_TARGET, wakeTargetMs)
-                .putLong(KEY_PENDING_WAKE_LIMIT, wakeLimitMs.coerceAtLeast(0L))
                 .putString(KEY_PENDING_SCHEDULE_ID, scheduleId)
                 .putLong(KEY_PENDING_USER_PRESENT, existingUserPresent)
                 .remove(KEY_SESSION_START)
                 .remove(KEY_SESSION_BEDTIME)
                 .remove(KEY_SESSION_WAKETIME)
                 .remove(KEY_SESSION_WAKE_TARGET)
-                .remove(KEY_SESSION_WAKE_LIMIT)
                 .remove(KEY_SESSION_SCHEDULE_ID)
                 .apply()
         }
@@ -260,13 +253,12 @@ class SleepLockGuardService : Service() {
                 .remove(KEY_SESSION_BEDTIME)
                 .remove(KEY_SESSION_WAKETIME)
                 .remove(KEY_SESSION_WAKE_TARGET)
-                .remove(KEY_SESSION_WAKE_LIMIT)
                 .remove(KEY_SESSION_SCHEDULE_ID)
                 .remove(KEY_PENDING_START)
                 .remove(KEY_PENDING_BEDTIME)
                 .remove(KEY_PENDING_WAKETIME)
                 .remove(KEY_PENDING_WAKE_TARGET)
-                .remove(KEY_PENDING_WAKE_LIMIT)
+                .remove("pending_sleep_wake_limit_ms")
                 .remove(KEY_PENDING_SCHEDULE_ID)
                 .remove(KEY_PENDING_USER_PRESENT)
                 .apply()
@@ -302,14 +294,12 @@ class SleepLockGuardService : Service() {
                 .putString(KEY_PENDING_BEDTIME, p.getString(KEY_SESSION_BEDTIME, null))
                 .putString(KEY_PENDING_WAKETIME, p.getString(KEY_SESSION_WAKETIME, null))
                 .putLong(KEY_PENDING_WAKE_TARGET, target)
-                .putLong(KEY_PENDING_WAKE_LIMIT, p.getLong(KEY_SESSION_WAKE_LIMIT, 0L))
                 .putString(KEY_PENDING_SCHEDULE_ID, p.getString(KEY_SESSION_SCHEDULE_ID, null))
                 .putLong(KEY_PENDING_USER_PRESENT, 0L)
                 .remove(KEY_SESSION_START)
                 .remove(KEY_SESSION_BEDTIME)
                 .remove(KEY_SESSION_WAKETIME)
                 .remove(KEY_SESSION_WAKE_TARGET)
-                .remove(KEY_SESSION_WAKE_LIMIT)
                 .remove(KEY_SESSION_SCHEDULE_ID)
                 .apply()
             return snapshotFromPrefs(p)
@@ -326,7 +316,6 @@ class SleepLockGuardService : Service() {
                     "bedtime" to p.getString(KEY_PENDING_BEDTIME, null),
                     "waketime" to p.getString(KEY_PENDING_WAKETIME, null),
                     "wakeTargetMs" to p.getLong(KEY_PENDING_WAKE_TARGET, 0L),
-                    "wakeLimitMs" to p.getLong(KEY_PENDING_WAKE_LIMIT, 0L),
                     "scheduleId" to p.getString(KEY_PENDING_SCHEDULE_ID, null),
                     "userPresentAtMs" to p.getLong(KEY_PENDING_USER_PRESENT, 0L)
                 )
@@ -339,7 +328,6 @@ class SleepLockGuardService : Service() {
                     "bedtime" to p.getString(KEY_SESSION_BEDTIME, null),
                     "waketime" to p.getString(KEY_SESSION_WAKETIME, null),
                     "wakeTargetMs" to p.getLong(KEY_SESSION_WAKE_TARGET, 0L),
-                    "wakeLimitMs" to p.getLong(KEY_SESSION_WAKE_LIMIT, 0L),
                     "scheduleId" to p.getString(KEY_SESSION_SCHEDULE_ID, null),
                     "userPresentAtMs" to 0L
                 )
@@ -613,7 +601,7 @@ class SleepLockGuardService : Service() {
 
         /**
          * Membawa MainActivity ke depan dengan route alarm bangun agar Flutter
-         * keluar dari SleepLockScreen ke Dashboard dan mematikan kiosk.
+         * keluar dari SleepLockScreen dan menampilkan WakeAlarmScreen penuh.
          */
         fun bringWakeAlarmToFront(
             context: Context,
@@ -825,8 +813,8 @@ class SleepLockGuardService : Service() {
             val builder = alertNotificationBuilder(context)
             builder
                 .setSmallIcon(R.mipmap.ic_launcher)
-                .setContentTitle("Selamat Pagi! Alarm Bangun Tiba")
-                .setContentText("Ketuk untuk mematikan alarm bangun.")
+                .setContentTitle("Alarm Bangun Sleeply")
+                .setContentText("Ketuk untuk membuka layar alarm dan mematikannya.")
                 .setContentIntent(pendingIntent)
                 .setAutoCancel(true)
                 .setCategory(Notification.CATEGORY_ALARM)

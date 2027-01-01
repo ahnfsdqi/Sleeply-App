@@ -73,6 +73,11 @@ class DateFormatters {
     return '${fullWeekday(date)}, ${date.day} ${fullMonth(date)}';
   }
 
+  /// Format ringkas tanpa tahun, mis. `Jum, 1 Jan`.
+  static String formatShortIndonesianDate(DateTime date) {
+    return '${shortWeekday(date)}, ${date.day} ${shortMonth(date)}';
+  }
+
   static String formatMonthYear(DateTime date) {
     return '${fullMonth(date)} ${date.year}';
   }

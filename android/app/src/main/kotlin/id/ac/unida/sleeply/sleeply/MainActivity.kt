@@ -151,8 +151,8 @@ class MainActivity : FlutterActivity() {
         val route = target.getStringExtra(SleepLockGuardService.EXTRA_ROUTE)
 
         // Pengguna membuka HP (ACTION_USER_PRESENT) setelah jam bangun:
-        // jangan tampilkan alarm/lockscreen lagi; langsung Dashboard dengan
-        // banner ringkasan "Selamat Pagi!".
+        // jangan tampilkan alarm/lockscreen lagi; langsung Dashboard untuk
+        // mencatat waktu selesai tidur.
         val wakeSummary =
             action == SleepLockGuardService.ACTION_SHOW_WAKE_SUMMARY ||
                 action == SleepLockAlarmScheduler.ACTION_SHOW_WAKE_SUMMARY ||
@@ -182,8 +182,9 @@ class MainActivity : FlutterActivity() {
             return
         }
 
-        // Alarm bangun tiba dari AlarmManager native: lepaskan Sleep Lock,
-        // kiosk, dan layar kunci, lalu minta Flutter menampilkan Dashboard.
+        // Alarm bangun tiba dari AlarmManager native: lepas status Sleep Lock,
+        // hentikan guard service, dan matikan kiosk lock, lalu tampilkan
+        // WakeAlarmScreen penuh di depan layar HP.
         val wakeFromAlarm =
             action == SleepLockAlarmScheduler.ACTION_WAKE_ALARM ||
                 route == SleepLockAlarmScheduler.ROUTE_WAKE_ALARM
@@ -208,13 +209,11 @@ class MainActivity : FlutterActivity() {
                 return
             }
 
-            val limitMs =
-                (snapshot["wakeLimitMs"] as? Number)?.toLong() ?: 0L
-            val withinWindow = limitMs <= 0L || now <= limitMs
-            if (!withinWindow) {
-                // Batas repeat/snooze terlewat: jangan tampilkan alarm lagi.
-                SleepLockGuardService.clearWakeAlertNotification(this)
-            }
+            // Layar alarm penuh mengambil alih layar (menyala + tampil di
+            // atas keyguard) sampai pengguna menekan "Matikan Alarm"; saat
+            // itu Flutter memanggil setSleepLockActive(false) yang
+            // membersihkan kembali flag layar ini.
+            applyLockScreenFlags(true)
 
             val trigger = HashMap<String, Any?>()
             trigger.putAll(snapshot)
@@ -227,7 +226,6 @@ class MainActivity : FlutterActivity() {
                 SleepLockAlarmScheduler.EXTRA_SCHEDULE_TITLE
             )
             trigger["triggeredAtMs"] = now
-            trigger["withinWakeWindow"] = withinWindow
             pendingWakeAlarmTrigger = trigger
 
             target.action = Intent.ACTION_MAIN
@@ -341,16 +339,12 @@ class MainActivity : FlutterActivity() {
                                 val startTimeMs =
                                     call.argument<Number>("startTimeMs")?.toLong()
                                         ?: triggerAtMs
-                                val wakeLimitMs =
-                                    call.argument<Number>("wakeLimitMs")?.toLong()
-                                        ?: 0L
                                 SleepLockGuardService.saveSessionInfo(
                                     this,
                                     startTimeMs = startTimeMs,
                                     bedtime = call.argument<String>("bedtime"),
                                     waketime = call.argument<String>("waketime"),
                                     wakeTargetMs = triggerAtMs,
-                                    wakeLimitMs = wakeLimitMs,
                                     scheduleId = call.argument<String>("scheduleId")
                                 )
                                 SleepLockAlarmScheduler.scheduleWakeAlarm(
@@ -404,9 +398,6 @@ class MainActivity : FlutterActivity() {
                                     wakeTargetMs =
                                         call.argument<Number>("wakeTargetMs")?.toLong()
                                             ?: startTimeMs,
-                                    wakeLimitMs =
-                                        call.argument<Number>("wakeLimitMs")?.toLong()
-                                            ?: 0L,
                                     scheduleId = call.argument<String>("scheduleId")
                                 )
                             }

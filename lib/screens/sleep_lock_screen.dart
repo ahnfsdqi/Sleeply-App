@@ -46,7 +46,7 @@ class _SleepLockScreenState extends State<SleepLockScreen>
       context.read<SleepAudioService>().playItunesTrack(
         track,
         context: 'sleep-lock',
-        loop: true,
+        loop: false,
         fadeIn: true,
       );
     });
@@ -76,6 +76,7 @@ class _SleepLockScreenState extends State<SleepLockScreen>
     final audio = context.watch<SleepAudioService>();
 
     final track = schedProv.getActiveSleepTrack(settings);
+    final musicFinished = audio.isCompleted(track.id, 'sleep-lock');
 
     final waketime =
         sessionProv.activeSession?.waketime ??
@@ -292,7 +293,9 @@ class _SleepLockScreenState extends State<SleepLockScreen>
                                           CrossAxisAlignment.start,
                                       children: [
                                         Text(
-                                          'MUSIK TIDUR BERJALAN',
+                                          musicFinished
+                                              ? 'MUSIK TIDUR SELESAI'
+                                              : 'MUSIK TIDUR BERJALAN',
                                           style: TextStyle(
                                             fontSize: 9.5,
                                             fontWeight: FontWeight.w800,
@@ -328,11 +331,13 @@ class _SleepLockScreenState extends State<SleepLockScreen>
                                           ),
                                         ),
                                         const SizedBox(height: 3),
-                                        const Text(
-                                          'Berulang Otomatis (Loop)',
+                                        Text(
+                                          musicFinished
+                                              ? 'Selesai diputar (1x putar)'
+                                              : 'Sekali Putar',
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(
+                                          style: const TextStyle(
                                             fontSize: 10.5,
                                             fontWeight: FontWeight.w700,
                                             color: SleeplyColors.accentYellow,

@@ -187,8 +187,8 @@ class ScheduleProvider extends ChangeNotifier {
   }
 
   /// Menjadwalkan ulang notifikasi & alarm native setelah pengaturan
-  /// pengingat/alarm (reminderMinutes, repeatCount, snoozeMinutes, dsb.)
-  /// diubah agar nilai baru langsung dipakai penjadwal.
+  /// pengingat/notifikasi (reminderMinutes, dsb.) diubah agar nilai baru
+  /// langsung dipakai penjadwal.
   Future<bool> refreshScheduling(AppSettings settings) async {
     final synced = await _notificationService.syncSchedulesNotifications(
       schedules: _schedules,

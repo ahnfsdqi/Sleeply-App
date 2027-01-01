@@ -1,17 +1,29 @@
+import 'dart:io';
+
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:just_audio_platform_interface/just_audio_platform_interface.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sleeply/models/active_sleep_session.dart';
 import 'package:sleeply/models/app_settings.dart';
 import 'package:sleeply/models/sleep_schedule.dart';
+import 'package:sleeply/providers/history_provider.dart';
+import 'package:sleeply/providers/report_provider.dart';
 import 'package:sleeply/providers/sleep_session_provider.dart';
 import 'package:sleeply/services/audio_service.dart';
 import 'package:sleeply/services/device_admin_service.dart';
+import 'package:sleeply/services/firestore_service.dart';
 import 'package:sleeply/services/itunes_service.dart';
 import 'package:sleeply/services/local_cache_service.dart';
-import 'package:sleeply/services/notification_service.dart';
+
+import '../support/fake_just_audio.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  const pathProviderChannel = MethodChannel('plugins.flutter.io/path_provider');
+  final fakePlatform = FakeJustAudioPlatform();
+  late Directory tempDir;
 
   const schedule = SleepSchedule(
     id: 'sch-ujian',
@@ -25,22 +37,46 @@ void main() {
   );
 
   late LocalCacheService cache;
+  late HistoryProvider history;
+  late ReportProvider report;
   late SleepSessionProvider provider;
 
+  setUpAll(() async {
+    JustAudioPlatform.instance = fakePlatform;
+    tempDir = await Directory.systemTemp.createTemp('sleeply_pending_test_');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(pathProviderChannel, (call) async {
+      if (call.method == 'getTemporaryDirectory') return tempDir.path;
+      return null;
+    });
+  });
+
+  tearDownAll(() async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(pathProviderChannel, null);
+    if (await tempDir.exists()) {
+      await tempDir.delete(recursive: true);
+    }
+  });
+
   setUp(() async {
+    fakePlatform.reset();
     SharedPreferences.setMockInitialValues({});
     cache = await LocalCacheService.create();
+    final firestore = FirestoreService(cache);
+    history = HistoryProvider(firestore);
+    report = ReportProvider(firestore);
     final itunes = ItunesService(cache);
     provider = SleepSessionProvider(
       cache,
       SleepAudioService(itunes),
       DeviceAdminService(),
-      NotificationService(),
     );
   });
 
-  tearDown(() {
+  tearDown(() async {
     provider.dispose();
+    await pumpEventQueue(times: 10);
   });
 
   test(
@@ -70,13 +106,13 @@ void main() {
       );
 
       // Tepat jam bangun 05:10: lepas kunci, pindah ke pending, JANGAN catat
-      // selesai tidur dulu.
+      // selesai tidur dulu, dan layar alarm penuh langsung terbuka.
       await provider.handleWakeTimeArrived(
-        settings: const AppSettings(wakeAlarmEnabled: false),
+        settings: const AppSettings(),
         activeSchedule: schedule,
-        onAutoStoppedUnattended: () {},
         reachedAt: DateTime(2026, 1, 1, 5, 10),
       );
+      await pumpEventQueue(times: 20);
 
       expect(provider.activeSession, isNull);
       expect(provider.pendingSleep, isNotNull);
@@ -84,19 +120,19 @@ void main() {
           DateTime(2026, 1, 1, 1, 35).millisecondsSinceEpoch);
       expect(provider.pendingSleep!.wakeTargetMs,
           DateTime(2026, 1, 1, 5, 10).millisecondsSinceEpoch);
-      expect(provider.pendingSleep!.wakeLimitMs,
-          DateTime(2026, 1, 1, 5, 25).millisecondsSinceEpoch);
       expect(provider.lastWakeRecord, isNull);
-      expect(provider.isWakeAlarmOpen, isFalse);
+      expect(provider.isWakeAlarmOpen, isTrue);
       expect(cache.getPendingSleep(), isNotNull);
       expect(cache.getActiveSession(), isNull);
 
       // Pengguna baru membuka HP jam 07:18: catat selesai tidur 01:35 - 07:18
-      // = 5j 43m, dan karena sudah lewat batas 05:25 jangan bunyikan alarm.
+      // = 5j 43m; alarm tetap berbunyi sampai "Matikan Alarm" ditekan.
       final record = await provider.finalizePendingSleepOnUserPresent(
-        settings: const AppSettings(wakeAlarmEnabled: true),
+        settings: const AppSettings(),
         activeSchedule: schedule,
-        onAutoStoppedUnattended: () {},
+        uid: 'uid-test',
+        historyProvider: history,
+        reportProvider: report,
         presentAt: DateTime(2026, 1, 1, 7, 18),
       );
 
@@ -106,14 +142,21 @@ void main() {
       expect(record.durationLabel, '5j 43m');
       expect(provider.pendingSleep, isNull);
       expect(cache.getPendingSleep(), isNull);
-      expect(provider.isWakeAlarmOpen, isFalse);
-      expect(provider.isWakeSummaryOpen, isTrue);
+      expect(provider.isWakeAlarmOpen, isTrue);
       expect(provider.lastWakeRecord!.durationLabel, '5j 43m');
+
+      await provider.dismissWakeAlarmAndSave(
+        uid: 'uid-test',
+        historyProvider: history,
+        reportProvider: report,
+      );
+      expect(provider.isWakeAlarmOpen, isFalse);
+      expect(history.records, hasLength(1));
     },
   );
 
   test(
-    'Membuka HP dalam batas alarm mencatat waktu selesai saat unlock, bukan jam bangun',
+    'Membuka HP sebelum Matikan Alarm mencatat waktu selesai saat unlock, bukan jam bangun',
     () async {
       await provider.enterSleepLock(
         activeSchedule: schedule,
@@ -123,19 +166,19 @@ void main() {
       );
 
       await provider.handleWakeTimeArrived(
-        settings: const AppSettings(wakeAlarmEnabled: false),
+        settings: const AppSettings(),
         activeSchedule: schedule,
-        onAutoStoppedUnattended: () {},
         reachedAt: DateTime(2026, 1, 1, 5, 10),
       );
+      await pumpEventQueue(times: 20);
       expect(provider.pendingSleep, isNotNull);
       expect(provider.lastWakeRecord, isNull);
+      expect(provider.isWakeAlarmOpen, isTrue);
 
-      // HP baru dibuka 05:13 (masih dalam batas 05:25): selesai tidur 05:13.
+      // HP baru dibuka 05:13: selesai tidur 05:13, alarm masih berbunyi.
       final record = await provider.finalizePendingSleepOnUserPresent(
-        settings: const AppSettings(wakeAlarmEnabled: false),
+        settings: const AppSettings(),
         activeSchedule: schedule,
-        onAutoStoppedUnattended: () {},
         presentAt: DateTime(2026, 1, 1, 5, 13),
       );
 
@@ -144,8 +187,7 @@ void main() {
       expect(record.waketime, '05:13');
       expect(record.durationLabel, '3j 38m');
       expect(provider.pendingSleep, isNull);
-      expect(provider.isWakeAlarmOpen, isFalse);
-      expect(provider.isWakeSummaryOpen, isTrue);
+      expect(provider.isWakeAlarmOpen, isTrue);
     },
   );
 }
