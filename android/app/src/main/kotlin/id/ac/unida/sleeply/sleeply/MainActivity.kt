@@ -2,10 +2,13 @@ package id.ac.unida.sleeply.sleeply
 
 import android.app.Activity
 import android.app.ActivityManager
+import android.app.KeyguardManager
 import android.app.admin.DevicePolicyManager
+import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -31,10 +34,19 @@ class MainActivity : FlutterActivity() {
     private var methodChannel: MethodChannel? = null
     private var pendingSleepLockTrigger: HashMap<String, Any?>? = null
     private var pendingWakeAlarmTrigger: HashMap<String, Any?>? = null
+    private var pendingWakeSummaryTrigger: HashMap<String, Any?>? = null
     private var sleepLockActive = false
     private var lockTaskPromptShown = false
     private var lockTaskRequested = false
     private var wasStopped = false
+    private var userPresentReceiverRegistered = false
+
+    private val userPresentReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action != Intent.ACTION_USER_PRESENT) return
+            handleUserPresentWhileAlive()
+        }
+    }
 
     private val powerManager: PowerManager
         get() = getSystemService(Context.POWER_SERVICE) as PowerManager
@@ -59,7 +71,67 @@ class MainActivity : FlutterActivity() {
             wasStopped = true
             lockTaskPromptShown = false
         }
+        registerUserPresentReceiver()
         handleLaunchIntent(intent)
+    }
+
+    private fun registerUserPresentReceiver() {
+        if (userPresentReceiverRegistered) return
+        try {
+            val filter = IntentFilter(Intent.ACTION_USER_PRESENT)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(userPresentReceiver, filter, Context.RECEIVER_EXPORTED)
+            } else {
+                @Suppress("DEPRECATION")
+                registerReceiver(userPresentReceiver, filter)
+            }
+            userPresentReceiverRegistered = true
+        } catch (_: Exception) {
+            userPresentReceiverRegistered = false
+        }
+    }
+
+    private fun unregisterUserPresentReceiver() {
+        if (!userPresentReceiverRegistered) return
+        userPresentReceiverRegistered = false
+        try {
+            unregisterReceiver(userPresentReceiver)
+        } catch (_: Exception) {
+            // Sudah tidak terdaftar.
+        }
+    }
+
+    /**
+     * Dipanggil saat HP benar-benar dibuka kuncinya (ACTION_USER_PRESENT)
+     * ketika MainActivity masih hidup. Menandai waktu unlock dan meneruskan
+     * trigger ringkasan ke Flutter tanpa memutar alarm/lockscreen lagi.
+     */
+    private fun handleUserPresentWhileAlive() {
+        if (!SleepLockGuardService.hasPendingSleep(this)) return
+        val now = System.currentTimeMillis()
+        SleepLockGuardService.markUserPresentIfPending(this, now)
+        val trigger = buildWakeSummaryTrigger(now)
+        pendingWakeSummaryTrigger = trigger
+        methodChannel?.invokeMethod("wakeSummaryTriggered", trigger)
+    }
+
+    private fun buildWakeSummaryTrigger(nowMs: Long): HashMap<String, Any?> {
+        val snapshot = SleepLockGuardService.getPendingSnapshot(this)
+        val trigger = HashMap<String, Any?>()
+        if (snapshot != null) {
+            trigger.putAll(snapshot)
+        }
+        val presentRaw =
+            (snapshot?.get("userPresentAtMs") as? Number)?.toLong() ?: 0L
+        val presentAt = if (presentRaw > 0L) presentRaw else nowMs
+        if (presentRaw <= 0L) {
+            SleepLockGuardService.markUserPresentIfPending(this, presentAt)
+        }
+        trigger["source"] = "native_user_present"
+        trigger["route"] = SleepLockAlarmScheduler.ROUTE_WAKE_SUMMARY
+        trigger["triggeredAtMs"] = nowMs
+        trigger["userPresentAtMs"] = presentAt
+        return trigger
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -78,29 +150,76 @@ class MainActivity : FlutterActivity() {
         val action = target.action
         val route = target.getStringExtra(SleepLockGuardService.EXTRA_ROUTE)
 
+        // Pengguna membuka HP (ACTION_USER_PRESENT) setelah jam bangun:
+        // jangan tampilkan alarm/lockscreen lagi; langsung Dashboard dengan
+        // banner ringkasan "Selamat Pagi!".
+        val wakeSummary =
+            action == SleepLockGuardService.ACTION_SHOW_WAKE_SUMMARY ||
+                action == SleepLockAlarmScheduler.ACTION_SHOW_WAKE_SUMMARY ||
+                route == SleepLockAlarmScheduler.ROUTE_WAKE_SUMMARY ||
+                route == SleepLockGuardService.ROUTE_WAKE_SUMMARY
+        if (wakeSummary) {
+            val now = System.currentTimeMillis()
+            sleepLockActive = false
+            applyLockScreenFlags(false)
+            disableKioskLockInternal()
+            SleepLockGuardService.persistActive(this, false)
+            SleepLockGuardService.stop(this)
+            SleepLockGuardService.clearSleepAlertNotification(this)
+            SleepLockGuardService.clearWakeAlertNotification(this)
+
+            val trigger = buildWakeSummaryTrigger(now)
+            pendingWakeSummaryTrigger = trigger
+
+            target.action = Intent.ACTION_MAIN
+            target.removeExtra(SleepLockGuardService.EXTRA_ROUTE)
+            target.removeExtra(SleepLockAlarmScheduler.EXTRA_OPEN_SLEEP_LOCK)
+
+            val channel = methodChannel
+            if (channel != null) {
+                channel.invokeMethod("wakeSummaryTriggered", trigger)
+            }
+            return
+        }
+
         // Alarm bangun tiba dari AlarmManager native: lepaskan Sleep Lock,
         // kiosk, dan layar kunci, lalu minta Flutter menampilkan Dashboard.
         val wakeFromAlarm =
             action == SleepLockAlarmScheduler.ACTION_WAKE_ALARM ||
                 route == SleepLockAlarmScheduler.ROUTE_WAKE_ALARM
         if (wakeFromAlarm) {
+            val now = System.currentTimeMillis()
+            val snapshot =
+                SleepLockGuardService.promoteSessionToPending(this, now)
             sleepLockActive = false
             applyLockScreenFlags(false)
             disableKioskLockInternal()
             SleepLockGuardService.persistActive(this, false)
             SleepLockGuardService.stop(this)
+            SleepLockGuardService.clearSleepAlertNotification(this)
 
-            val trigger = hashMapOf<String, Any?>(
-                "source" to "native_wake_alarm",
-                "route" to SleepLockAlarmScheduler.ROUTE_WAKE_ALARM,
-                "scheduleId" to target.getStringExtra(
-                    SleepLockAlarmScheduler.EXTRA_SCHEDULE_ID
-                ),
-                "title" to target.getStringExtra(
-                    SleepLockAlarmScheduler.EXTRA_SCHEDULE_TITLE
-                ),
-                "triggeredAtMs" to System.currentTimeMillis()
+            val limitMs =
+                (snapshot?.get("wakeLimitMs") as? Number)?.toLong() ?: 0L
+            val withinWindow = limitMs <= 0L || now <= limitMs
+            if (!withinWindow) {
+                // Batas repeat/snooze terlewat: jangan tampilkan alarm lagi.
+                SleepLockGuardService.clearWakeAlertNotification(this)
+            }
+
+            val trigger = HashMap<String, Any?>()
+            if (snapshot != null) {
+                trigger.putAll(snapshot)
+            }
+            trigger["source"] = "native_wake_alarm"
+            trigger["route"] = SleepLockAlarmScheduler.ROUTE_WAKE_ALARM
+            trigger["scheduleId"] = target.getStringExtra(
+                SleepLockAlarmScheduler.EXTRA_SCHEDULE_ID
+            ) ?: trigger["scheduleId"]
+            trigger["title"] = target.getStringExtra(
+                SleepLockAlarmScheduler.EXTRA_SCHEDULE_TITLE
             )
+            trigger["triggeredAtMs"] = now
+            trigger["withinWakeWindow"] = withinWindow
             pendingWakeAlarmTrigger = trigger
 
             target.action = Intent.ACTION_MAIN
@@ -211,6 +330,21 @@ class MainActivity : FlutterActivity() {
                             val triggerAtMs =
                                 call.argument<Number>("triggerAtMs")?.toLong()
                             if (triggerAtMs != null) {
+                                val startTimeMs =
+                                    call.argument<Number>("startTimeMs")?.toLong()
+                                        ?: triggerAtMs
+                                val wakeLimitMs =
+                                    call.argument<Number>("wakeLimitMs")?.toLong()
+                                        ?: 0L
+                                SleepLockGuardService.saveSessionInfo(
+                                    this,
+                                    startTimeMs = startTimeMs,
+                                    bedtime = call.argument<String>("bedtime"),
+                                    waketime = call.argument<String>("waketime"),
+                                    wakeTargetMs = triggerAtMs,
+                                    wakeLimitMs = wakeLimitMs,
+                                    scheduleId = call.argument<String>("scheduleId")
+                                )
                                 SleepLockAlarmScheduler.scheduleWakeAlarm(
                                     this,
                                     triggerAtMs,
@@ -239,6 +373,55 @@ class MainActivity : FlutterActivity() {
                     "clearPendingWakeAlarmTrigger" -> {
                         pendingWakeAlarmTrigger = null
                         result.success(true)
+                    }
+                    "consumeWakeSummaryTrigger" -> {
+                        val trigger = pendingWakeSummaryTrigger
+                        pendingWakeSummaryTrigger = null
+                        result.success(trigger)
+                    }
+                    "clearPendingWakeSummaryTrigger" -> {
+                        pendingWakeSummaryTrigger = null
+                        result.success(true)
+                    }
+                    "savePendingSleep" -> {
+                        try {
+                            val startTimeMs =
+                                call.argument<Number>("startTimeMs")?.toLong()
+                            if (startTimeMs != null && startTimeMs > 0L) {
+                                SleepLockGuardService.savePendingInfo(
+                                    this,
+                                    startTimeMs = startTimeMs,
+                                    bedtime = call.argument<String>("bedtime"),
+                                    waketime = call.argument<String>("waketime"),
+                                    wakeTargetMs =
+                                        call.argument<Number>("wakeTargetMs")?.toLong()
+                                            ?: startTimeMs,
+                                    wakeLimitMs =
+                                        call.argument<Number>("wakeLimitMs")?.toLong()
+                                            ?: 0L,
+                                    scheduleId = call.argument<String>("scheduleId")
+                                )
+                            }
+                            result.success(true)
+                        } catch (e: Exception) {
+                            result.error(
+                                "SAVE_PENDING_SLEEP_FAILED",
+                                e.message ?: "Gagal menyimpan sesi tidur pending",
+                                null
+                            )
+                        }
+                    }
+                    "clearPendingSleep" -> {
+                        SleepLockGuardService.clearPendingSleep(this)
+                        result.success(true)
+                    }
+                    "getPendingSleepSnapshot" -> {
+                        result.success(SleepLockGuardService.getPendingSnapshot(this))
+                    }
+                    "isDeviceLocked" -> {
+                        val keyguard =
+                            getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+                        result.success(keyguard?.isKeyguardLocked ?: false)
                     }
                     "isOverlayPermissionGranted", "canDrawOverlays" -> {
                         result.success(canDrawOverlays())
@@ -440,7 +623,7 @@ class MainActivity : FlutterActivity() {
      * Saat pengguna menekan Home / berpindah aplikasi selama Sleep Lock aktif,
      * tarik kembali MainActivity (SleepLockScreen) ke depan tanpa jeda.
      */
-    private fun reassertSleepLockNow() {
+    private fun reassertSleepLock() {
         if (!sleepLockActive || isGuardSuspended || isFinishing) return
         if (!powerManager.isInteractive) return
         SleepLockGuardService.bringSleepLockToFront(
@@ -475,14 +658,14 @@ class MainActivity : FlutterActivity() {
     override fun onPause() {
         isActivityForeground = false
         super.onPause()
-        reassertSleepLockNow()
+        reassertSleepLock()
     }
 
     override fun onStop() {
         wasStopped = true
         isActivityForeground = false
         super.onStop()
-        reassertSleepLockNow()
+        reassertSleepLock()
     }
 
     override fun onUserLeaveHint() {
@@ -492,13 +675,13 @@ class MainActivity : FlutterActivity() {
             // Izinkan lock task diminta ulang setelah user mencoba keluar.
             lockTaskPromptShown = false
         }
-        reassertSleepLockNow()
+        reassertSleepLock()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (!hasFocus && sleepLockActive && !isGuardSuspended) {
-            reassertSleepLockNow()
+            reassertSleepLock()
         }
     }
 
@@ -507,6 +690,7 @@ class MainActivity : FlutterActivity() {
             activeInstance = null
         }
         isActivityForeground = false
+        unregisterUserPresentReceiver()
         methodChannel?.setMethodCallHandler(null)
         methodChannel = null
         super.onDestroy()
@@ -546,6 +730,8 @@ class MainActivity : FlutterActivity() {
         var isGuardSuspended = false
 
         private var activeInstance: WeakReference<MainActivity>? = null
+
+        fun hasRunningActivity(): Boolean = activeInstance?.get() != null
 
         /** Dipanggil receiver alarm bangun untuk mematikan kiosk dari luar. */
         fun stopKioskFromAnywhere() {

@@ -11,10 +11,30 @@ import android.content.Intent
 class SleepLockEventReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         val action = intent?.action ?: return
-        if (action != Intent.ACTION_USER_PRESENT && action != Intent.ACTION_SCREEN_ON) {
+        if (action == Intent.ACTION_USER_PRESENT) {
+            if (SleepLockGuardService.isSleepLockActive(context)) {
+                SleepLockGuardService.bringSleepLockToFront(
+                    context,
+                    ignoreDebounce = true
+                )
+                return
+            }
+            // HP dibuka setelah jam bangun: catat waktu unlock dan tampilkan
+            // ringkasan Dashboard (tanpa alarm/lockscreen). Bila MainActivity
+            // masih hidup, receiver dinamis di dalamnya yang menangani lebih
+            // dulu agar tidak terjadi pemrosesan ganda.
+            if (SleepLockGuardService.hasPendingSleep(context)) {
+                val now = System.currentTimeMillis()
+                SleepLockGuardService.markUserPresentIfPending(context, now)
+                if (!MainActivity.hasRunningActivity()) {
+                    SleepLockGuardService.bringWakeSummaryToFront(context)
+                }
+            }
             return
         }
-        if (SleepLockGuardService.isSleepLockActive(context)) {
+        if (action == Intent.ACTION_SCREEN_ON &&
+            SleepLockGuardService.isSleepLockActive(context)
+        ) {
             SleepLockGuardService.bringSleepLockToFront(
                 context,
                 ignoreDebounce = true

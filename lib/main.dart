@@ -33,19 +33,36 @@ Future<void> main() async {
   final audioService = SleepAudioService(itunesService);
   final deviceAdminService = DeviceAdminService();
   final notificationLogProvider = NotificationLogProvider(localCache);
-  // Prioritaskan trigger alarm bangun native: bila aplikasi dibuka dari
-  // alarm bangun, jangan aktifkan lagi Sleep Lock/kiosk, melainkan catat sesi
-  // yang tersimpan lalu tampilkan Dashboard + banner Selamat Pagi.
-  final pendingWakeTrigger = await deviceAdminService.consumeWakeAlarmTrigger();
-  if (pendingWakeTrigger != null) {
+  // Prioritaskan trigger HP dibuka / alarm bangun native: bila aplikasi
+  // dibuka karena jam bangun sudah tiba, jangan aktifkan lagi Sleep
+  // Lock/kiosk. Sesi tidur pending dicatat saat pengguna membuka HP.
+  final pendingSummaryTrigger =
+      await deviceAdminService.consumeWakeSummaryTrigger();
+  final pendingWakeTrigger = pendingSummaryTrigger == null
+      ? await deviceAdminService.consumeWakeAlarmTrigger()
+      : null;
+  if (pendingSummaryTrigger != null) {
+    deviceAdminService.stashWakeSummaryTrigger(pendingSummaryTrigger);
+    await deviceAdminService.setSleepLockActive(false);
+    await deviceAdminService.disableKioskLock();
+  } else if (pendingWakeTrigger != null) {
     deviceAdminService.stashWakeAlarmTrigger(pendingWakeTrigger);
     await deviceAdminService.setSleepLockActive(false);
     await deviceAdminService.disableKioskLock();
   } else {
+    final snapshot = await deviceAdminService.getPendingSleepSnapshot();
+    final snapshotActive = snapshot?['active'] == true;
+    final pendingStartMs = (snapshot?['startTimeMs'] as num?)?.toInt() ?? 0;
     final hasSavedActiveSession =
         localCache.getActiveSession()?.active ?? false;
-    if (hasSavedActiveSession) {
+
+    if (snapshotActive || (hasSavedActiveSession && pendingStartMs <= 0)) {
       await deviceAdminService.setSleepLockActive(true);
+    } else if (hasSavedActiveSession && pendingStartMs > 0) {
+      // Jam bangun sudah lewat secara native: biarkan Splash mencatat sesi
+      // pending dan menampilkan ringkasan tanpa mengunci ulang layar.
+      await deviceAdminService.setSleepLockActive(false);
+      await deviceAdminService.disableKioskLock();
     } else {
       // Jangan hapus status native bila aplikasi dibuka oleh alarm tidur:
       // receiver sudah menandai sleep_lock_active dan memulai penjaga layar.

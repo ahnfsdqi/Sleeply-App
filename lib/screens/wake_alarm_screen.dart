@@ -197,7 +197,7 @@ class WakeAlarmScreen extends StatelessWidget {
                             onTap: () async {
                               await session.snoozeWakeAlarm(
                                 onSnoozeExpired: () {
-                                  session.triggerWakeAlarm(
+                                  session.triggerSnoozedWakeAlarm(
                                     settings: settings,
                                     activeSchedule: activeSched,
                                     onAutoStoppedUnattended: onDismissed,

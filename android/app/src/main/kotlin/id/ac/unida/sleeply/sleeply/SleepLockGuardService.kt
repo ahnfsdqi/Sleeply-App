@@ -128,8 +128,29 @@ class SleepLockGuardService : Service() {
         const val KEY_ACTIVE = "sleep_lock_active"
         const val ACTION_SHOW_SLEEP_LOCK =
             "id.ac.unida.sleeply.sleeply.action.SHOW_SLEEP_LOCK"
+        const val ACTION_SHOW_WAKE_SUMMARY =
+            "id.ac.unida.sleeply.sleeply.action.SHOW_WAKE_SUMMARY"
         const val EXTRA_ROUTE = "sleep_lock_route"
         const val ROUTE_SLEEP_LOCK = "sleep_lock"
+        const val ROUTE_WAKE_SUMMARY = "wake_summary"
+
+        // Sesi tidur yang sedang berjalan (sebelum jam bangun).
+        private const val KEY_SESSION_START = "session_start_time"
+        private const val KEY_SESSION_BEDTIME = "session_bedtime"
+        private const val KEY_SESSION_WAKETIME = "session_waketime"
+        private const val KEY_SESSION_WAKE_TARGET = "session_wake_target_ms"
+        private const val KEY_SESSION_WAKE_LIMIT = "session_wake_limit_ms"
+        private const val KEY_SESSION_SCHEDULE_ID = "session_schedule_id"
+
+        // Sesi tidur pending: jam bangun sudah tiba, tetapi waktu selesai
+        // tidur baru dicatat saat pengguna membuka HP (ACTION_USER_PRESENT).
+        const val KEY_PENDING_START = "pending_sleep_start_time"
+        private const val KEY_PENDING_BEDTIME = "pending_sleep_bedtime"
+        private const val KEY_PENDING_WAKETIME = "pending_sleep_waketime"
+        private const val KEY_PENDING_WAKE_TARGET = "pending_sleep_wake_target_ms"
+        private const val KEY_PENDING_WAKE_LIMIT = "pending_sleep_wake_limit_ms"
+        private const val KEY_PENDING_SCHEDULE_ID = "pending_sleep_schedule_id"
+        private const val KEY_PENDING_USER_PRESENT = "pending_sleep_user_present_ms"
 
         private const val ACTION_START =
             "id.ac.unida.sleeply.sleeply.action.START_LOCK_GUARD"
@@ -144,18 +165,194 @@ class SleepLockGuardService : Service() {
         @Volatile
         private var lastBringAt = 0L
 
+        private fun prefs(context: Context) = context
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
         fun isSleepLockActive(context: Context): Boolean {
-            return context
-                .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                .getBoolean(KEY_ACTIVE, false)
+            return prefs(context).getBoolean(KEY_ACTIVE, false)
         }
 
         fun persistActive(context: Context, active: Boolean) {
-            context
-                .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            prefs(context)
                 .edit()
                 .putBoolean(KEY_ACTIVE, active)
                 .apply()
+        }
+
+        /**
+         * Menyimpan data sesi tidur baru. Seluruh pending lama (termasuk
+         * `pending_sleep_start_time` dari jadwal sebelumnya) dibersihkan agar
+         * jam mulai tidak menyisakan sesi lama.
+         */
+        fun saveSessionInfo(
+            context: Context,
+            startTimeMs: Long,
+            bedtime: String?,
+            waketime: String?,
+            wakeTargetMs: Long,
+            wakeLimitMs: Long,
+            scheduleId: String?
+        ) {
+            prefs(context).edit()
+                .putLong(KEY_SESSION_START, startTimeMs)
+                .putString(KEY_SESSION_BEDTIME, bedtime)
+                .putString(KEY_SESSION_WAKETIME, waketime)
+                .putLong(KEY_SESSION_WAKE_TARGET, wakeTargetMs)
+                .putLong(KEY_SESSION_WAKE_LIMIT, wakeLimitMs.coerceAtLeast(0L))
+                .putString(KEY_SESSION_SCHEDULE_ID, scheduleId)
+                .remove(KEY_PENDING_START)
+                .remove(KEY_PENDING_BEDTIME)
+                .remove(KEY_PENDING_WAKETIME)
+                .remove(KEY_PENDING_WAKE_TARGET)
+                .remove(KEY_PENDING_WAKE_LIMIT)
+                .remove(KEY_PENDING_SCHEDULE_ID)
+                .remove(KEY_PENDING_USER_PRESENT)
+                .apply()
+        }
+
+        /**
+         * Menyimpan sesi pending yang menunggu pengguna membuka HP. Waktu
+         * `user_present` dipertahankan bila pending yang sama sudah ada.
+         */
+        fun savePendingInfo(
+            context: Context,
+            startTimeMs: Long,
+            bedtime: String?,
+            waketime: String?,
+            wakeTargetMs: Long,
+            wakeLimitMs: Long,
+            scheduleId: String?
+        ) {
+            val p = prefs(context)
+            val existingStart = p.getLong(KEY_PENDING_START, 0L)
+            val existingUserPresent = if (existingStart == startTimeMs) {
+                p.getLong(KEY_PENDING_USER_PRESENT, 0L)
+            } else {
+                0L
+            }
+            p.edit()
+                .putLong(KEY_PENDING_START, startTimeMs)
+                .putString(KEY_PENDING_BEDTIME, bedtime)
+                .putString(KEY_PENDING_WAKETIME, waketime)
+                .putLong(KEY_PENDING_WAKE_TARGET, wakeTargetMs)
+                .putLong(KEY_PENDING_WAKE_LIMIT, wakeLimitMs.coerceAtLeast(0L))
+                .putString(KEY_PENDING_SCHEDULE_ID, scheduleId)
+                .putLong(KEY_PENDING_USER_PRESENT, existingUserPresent)
+                .remove(KEY_SESSION_START)
+                .remove(KEY_SESSION_BEDTIME)
+                .remove(KEY_SESSION_WAKETIME)
+                .remove(KEY_SESSION_WAKE_TARGET)
+                .remove(KEY_SESSION_WAKE_LIMIT)
+                .remove(KEY_SESSION_SCHEDULE_ID)
+                .apply()
+        }
+
+        /** Membersihkan sisa sesi/pending sebelum jadwal tidur baru dimulai. */
+        fun clearTrackingState(context: Context) {
+            prefs(context).edit()
+                .remove(KEY_SESSION_START)
+                .remove(KEY_SESSION_BEDTIME)
+                .remove(KEY_SESSION_WAKETIME)
+                .remove(KEY_SESSION_WAKE_TARGET)
+                .remove(KEY_SESSION_WAKE_LIMIT)
+                .remove(KEY_SESSION_SCHEDULE_ID)
+                .remove(KEY_PENDING_START)
+                .remove(KEY_PENDING_BEDTIME)
+                .remove(KEY_PENDING_WAKETIME)
+                .remove(KEY_PENDING_WAKE_TARGET)
+                .remove(KEY_PENDING_WAKE_LIMIT)
+                .remove(KEY_PENDING_SCHEDULE_ID)
+                .remove(KEY_PENDING_USER_PRESENT)
+                .apply()
+        }
+
+        /** Menghapus sesi pending (setelah dicatat sebagai riwayat tidur). */
+        fun clearPendingSleep(context: Context) {
+            clearTrackingState(context)
+        }
+
+        fun hasPendingSleep(context: Context): Boolean {
+            return prefs(context).getLong(KEY_PENDING_START, 0L) > 0L
+        }
+
+        /**
+         * Memindahkan sesi aktif menjadi pending (jam bangun sudah tiba).
+         * Mengembalikan snapshot pending terbaru.
+         */
+        fun promoteSessionToPending(
+            context: Context,
+            nowMs: Long = System.currentTimeMillis()
+        ): HashMap<String, Any?>? {
+            val p = prefs(context)
+            if (p.getLong(KEY_PENDING_START, 0L) > 0L) {
+                return snapshotFromPrefs(p)
+            }
+            val sessionStart = p.getLong(KEY_SESSION_START, 0L)
+            if (sessionStart <= 0L) return null
+            val target = p.getLong(KEY_SESSION_WAKE_TARGET, 0L)
+                .let { if (it > 0L) it else nowMs }
+            p.edit()
+                .putLong(KEY_PENDING_START, sessionStart)
+                .putString(KEY_PENDING_BEDTIME, p.getString(KEY_SESSION_BEDTIME, null))
+                .putString(KEY_PENDING_WAKETIME, p.getString(KEY_SESSION_WAKETIME, null))
+                .putLong(KEY_PENDING_WAKE_TARGET, target)
+                .putLong(KEY_PENDING_WAKE_LIMIT, p.getLong(KEY_SESSION_WAKE_LIMIT, 0L))
+                .putString(KEY_PENDING_SCHEDULE_ID, p.getString(KEY_SESSION_SCHEDULE_ID, null))
+                .putLong(KEY_PENDING_USER_PRESENT, 0L)
+                .remove(KEY_SESSION_START)
+                .remove(KEY_SESSION_BEDTIME)
+                .remove(KEY_SESSION_WAKETIME)
+                .remove(KEY_SESSION_WAKE_TARGET)
+                .remove(KEY_SESSION_WAKE_LIMIT)
+                .remove(KEY_SESSION_SCHEDULE_ID)
+                .apply()
+            return snapshotFromPrefs(p)
+        }
+
+        private fun snapshotFromPrefs(
+            p: android.content.SharedPreferences
+        ): HashMap<String, Any?>? {
+            val pendingStart = p.getLong(KEY_PENDING_START, 0L)
+            if (pendingStart > 0L) {
+                return hashMapOf(
+                    "active" to false,
+                    "startTimeMs" to pendingStart,
+                    "bedtime" to p.getString(KEY_PENDING_BEDTIME, null),
+                    "waketime" to p.getString(KEY_PENDING_WAKETIME, null),
+                    "wakeTargetMs" to p.getLong(KEY_PENDING_WAKE_TARGET, 0L),
+                    "wakeLimitMs" to p.getLong(KEY_PENDING_WAKE_LIMIT, 0L),
+                    "scheduleId" to p.getString(KEY_PENDING_SCHEDULE_ID, null),
+                    "userPresentAtMs" to p.getLong(KEY_PENDING_USER_PRESENT, 0L)
+                )
+            }
+            val sessionStart = p.getLong(KEY_SESSION_START, 0L)
+            if (sessionStart > 0L) {
+                return hashMapOf(
+                    "active" to true,
+                    "startTimeMs" to sessionStart,
+                    "bedtime" to p.getString(KEY_SESSION_BEDTIME, null),
+                    "waketime" to p.getString(KEY_SESSION_WAKETIME, null),
+                    "wakeTargetMs" to p.getLong(KEY_SESSION_WAKE_TARGET, 0L),
+                    "wakeLimitMs" to p.getLong(KEY_SESSION_WAKE_LIMIT, 0L),
+                    "scheduleId" to p.getString(KEY_SESSION_SCHEDULE_ID, null),
+                    "userPresentAtMs" to 0L
+                )
+            }
+            return null
+        }
+
+        /** Snapshot sesi aktif atau pending untuk Flutter / pemulihan cold start. */
+        fun getPendingSnapshot(context: Context): HashMap<String, Any?>? {
+            return snapshotFromPrefs(prefs(context))
+        }
+
+        /** Menandai waktu pertama kali HP dibuka (unlock) setelah jam bangun. */
+        fun markUserPresentIfPending(context: Context, atMs: Long): Boolean {
+            val p = prefs(context)
+            if (p.getLong(KEY_PENDING_START, 0L) <= 0L) return false
+            if (p.getLong(KEY_PENDING_USER_PRESENT, 0L) > 0L) return false
+            p.edit().putLong(KEY_PENDING_USER_PRESENT, atMs).apply()
+            return true
         }
 
         fun start(context: Context) {
@@ -226,6 +423,26 @@ class SleepLockGuardService : Service() {
             }
         }
 
+        fun clearSleepAlertNotification(context: Context) {
+            try {
+                val manager =
+                    context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                manager.cancel(FULLSCREEN_NOTIFICATION_ID)
+            } catch (_: Exception) {
+                // Abaikan.
+            }
+        }
+
+        fun clearWakeAlertNotification(context: Context) {
+            try {
+                val manager =
+                    context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                manager.cancel(WAKE_NOTIFICATION_ID)
+            } catch (_: Exception) {
+                // Abaikan.
+            }
+        }
+
         /**
          * Membawa MainActivity ke depan dengan route alarm bangun agar Flutter
          * keluar dari SleepLockScreen ke Dashboard dan mematikan kiosk.
@@ -244,6 +461,23 @@ class SleepLockGuardService : Service() {
                 context.applicationContext.startActivity(intent)
             } catch (_: Exception) {
                 // Notifikasi full-screen di atas tetap menjadi cadangan.
+            }
+        }
+
+        /**
+         * Membawa MainActivity ke Dashboard dengan banner ringkasan setelah
+         * pengguna membuka HP (ACTION_USER_PRESENT), tanpa layar alarm maupun
+         * Sleep Lock.
+         */
+        fun bringWakeSummaryToFront(context: Context) {
+            val intent = SleepLockAlarmScheduler.createWakeSummaryActivityIntent(
+                context.applicationContext
+            )
+            try {
+                context.applicationContext.startActivity(intent)
+            } catch (_: Exception) {
+                // Bila OS menolak start dari background, ringkasan tetap
+                // ditampilkan saat pengguna membuka aplikasi secara manual.
             }
         }
 

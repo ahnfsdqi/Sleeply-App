@@ -18,13 +18,16 @@ class SplashScreen extends StatefulWidget {
     required this.onUnauthenticated,
     required this.onRecoverSleepLock,
     required this.onRecoverWakeAlarm,
+    required this.onRecoverWakeSummary,
     this.hasPendingNativeSleepLock,
   });
 
   final VoidCallback onAuthenticated;
   final VoidCallback onUnauthenticated;
-  final void Function(bool nativeTriggered) onRecoverSleepLock;
+  final void Function(bool nativeTriggered, DateTime? triggeredAt)
+      onRecoverSleepLock;
   final void Function(Map<String, dynamic> trigger) onRecoverWakeAlarm;
+  final void Function(Map<String, dynamic> trigger) onRecoverWakeSummary;
   final bool Function()? hasPendingNativeSleepLock;
 
   @override
@@ -82,8 +85,19 @@ class _SplashScreenState extends State<SplashScreen> {
     final savedSession = session.getSavedSessionForRecovery();
     final deviceAdmin = context.read<DeviceAdminService>();
 
-    // Alarm bangun native lebih diprioritaskan: keluar dari Sleep Lock dan
-    // catat sesi tidur yang sedang berjalan, bukan mengunci ulang layar.
+    // 1) HP baru dibuka (ACTION_USER_PRESENT): tutup sesi pending dengan
+    //    waktu unlock dan tampilkan ringkasan Dashboard tanpa alarm.
+    final wakeSummaryTrigger =
+        await deviceAdmin.consumeWakeSummaryTrigger() ??
+        await deviceAdmin.takeStashedWakeSummaryTrigger();
+    if (wakeSummaryTrigger != null) {
+      await deviceAdmin.takeStashedWakeSummaryTrigger();
+      widget.onRecoverWakeSummary(wakeSummaryTrigger);
+      return;
+    }
+
+    // 2) Alarm bangun native tiba lebih dulu: lepas Sleep Lock; provider
+    //    menentukan apakah alarm masih dalam batas repeat/snooze.
     final wakeTrigger =
         await deviceAdmin.consumeWakeAlarmTrigger() ??
         await deviceAdmin.takeStashedWakeAlarmTrigger();
@@ -94,14 +108,51 @@ class _SplashScreenState extends State<SplashScreen> {
       return;
     }
 
+    // 3) Snapshot native: bila jam bangun sudah lewat tetapi aplikasi mati,
+    //    jangan kembalikan Sleep Lock/layar alarm. Catat sesi & tampilkan
+    //    ringkasan saat aplikasi dibuka.
+    final snapshot = await deviceAdmin.getPendingSleepSnapshot();
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    var snapshotActive = false;
+    DateTime? snapshotStart;
+    if (snapshot != null) {
+      final isActive = snapshot['active'] == true;
+      final startMs = (snapshot['startTimeMs'] as num?)?.toInt() ?? 0;
+      final targetMs = (snapshot['wakeTargetMs'] as num?)?.toInt() ?? 0;
+      if (startMs > 0 && !isActive && (targetMs <= 0 || nowMs >= targetMs)) {
+        final presentMs =
+            (snapshot['userPresentAtMs'] as num?)?.toInt() ?? nowMs;
+        widget.onRecoverWakeSummary({
+          ...snapshot,
+          'source': 'pending_sleep_snapshot',
+          'route': 'wake_summary',
+          'triggeredAtMs': nowMs,
+          'userPresentAtMs': presentMs,
+        });
+        return;
+      }
+      if (startMs > 0 && isActive) {
+        snapshotActive = true;
+        snapshotStart = DateTime.fromMillisecondsSinceEpoch(startMs);
+      }
+    }
+
     final consumedTrigger = await deviceAdmin.consumeSleepLockTrigger();
-    final stashedTrigger = consumedTrigger ??
-        await deviceAdmin.takeStashedSleepLockTrigger();
+    final stashedTrigger =
+        consumedTrigger ?? await deviceAdmin.takeStashedSleepLockTrigger();
     final nativeTriggered =
         stashedTrigger != null ||
         (widget.hasPendingNativeSleepLock?.call() ?? false);
-    if ((savedSession != null && savedSession.active) || nativeTriggered) {
-      widget.onRecoverSleepLock(nativeTriggered);
+    final triggerMs = (stashedTrigger?['triggeredAtMs'] as num?)?.toInt();
+    final triggeredAt = (triggerMs != null && triggerMs > 0)
+        ? DateTime.fromMillisecondsSinceEpoch(triggerMs)
+        : null;
+    if (nativeTriggered) {
+      widget.onRecoverSleepLock(true, triggeredAt);
+    } else if (savedSession != null && savedSession.active) {
+      widget.onRecoverSleepLock(false, null);
+    } else if (snapshotActive) {
+      widget.onRecoverSleepLock(false, snapshotStart);
     } else {
       widget.onAuthenticated();
     }

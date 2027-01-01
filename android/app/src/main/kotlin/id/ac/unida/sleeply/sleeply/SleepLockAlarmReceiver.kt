@@ -21,6 +21,11 @@ class SleepLockAlarmReceiver : BroadcastReceiver() {
                 val scheduleTitle =
                     intent.getStringExtra(SleepLockAlarmScheduler.EXTRA_SCHEDULE_TITLE)
 
+                // 0) Jadwal tidur baru dimulai: bersihkan total sisa sesi &
+                //    pending dari jadwal sebelumnya agar jam mulai tidak
+                //    menyisakan session_start_time lama.
+                SleepLockGuardService.clearTrackingState(context)
+
                 // 1) Tandai sesi Sleep Lock aktif sebelum service/activity dimulai.
                 SleepLockGuardService.persistActive(context, true)
 
@@ -37,7 +42,7 @@ class SleepLockAlarmReceiver : BroadcastReceiver() {
 
                 // 4) Langsung startActivity ke MainActivity dengan route
                 // SleepLockScreen ("Sleep Well") di atas layar yang sedang aktif
-                // tanpa memanggil DevicePolicyManager.lockNow().
+                // tanpa mengunci paksa layar.
                 SleepLockGuardService.bringSleepLockToFront(
                     context,
                     ignoreDebounce = true,
@@ -54,15 +59,33 @@ class SleepLockAlarmReceiver : BroadcastReceiver() {
                     intent.getStringExtra(SleepLockAlarmScheduler.EXTRA_SCHEDULE_ID)
                 val scheduleTitle =
                     intent.getStringExtra(SleepLockAlarmScheduler.EXTRA_SCHEDULE_TITLE)
+                val now = System.currentTimeMillis()
 
-                // 1) Akhiri status Sleep Lock native dan hentikan penjaga layar.
+                // 1) Pindahkan sesi tidur menjadi pending (BELUM ditutup).
+                //    Waktu selesai tidur baru dicatat saat HP dibuka.
+                val snapshot =
+                    SleepLockGuardService.promoteSessionToPending(context, now)
+
+                // 2) Akhiri status Sleep Lock native, hentikan penjaga layar,
+                //    lepaskan kiosk, dan hapus notifikasi Sleep Lock.
                 SleepLockGuardService.persistActive(context, false)
                 SleepLockGuardService.stop(context)
-
-                // 2) Lepaskan mode kiosk (stopLockTask) saat alarm bangun tiba.
                 MainActivity.stopKioskFromAnywhere()
+                SleepLockGuardService.clearSleepAlertNotification(context)
 
-                // 3) Tampilkan notifikasi full-screen dan tarik MainActivity
+                // 3) Batasi alarm sesuai repeat/snooze:
+                //    batas = wakeTarget + repeatCount * snoozeInterval.
+                //    Bila sudah terlewat, JANGAN bunyikan alarm atau tampilkan
+                //    layar alarm/lockscreen lagi.
+                val limitMs =
+                    (snapshot?.get("wakeLimitMs") as? Number)?.toLong() ?: 0L
+                val withinWindow = limitMs <= 0L || now <= limitMs
+                if (!withinWindow) {
+                    SleepLockGuardService.clearWakeAlertNotification(context)
+                    return
+                }
+
+                // 4) Tampilkan notifikasi full-screen dan tarik MainActivity
                 //    ke depan dengan route alarm bangun agar Flutter keluar
                 //    dari SleepLockScreen ke Dashboard + memutar nada alarm.
                 SleepLockGuardService.showWakeAlarmAlert(

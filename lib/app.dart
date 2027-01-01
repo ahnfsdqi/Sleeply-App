@@ -28,7 +28,8 @@ class SleeplyApp extends StatefulWidget {
   State<SleeplyApp> createState() => _SleeplyAppState();
 }
 
-class _SleeplyAppState extends State<SleeplyApp> {
+class _SleeplyAppState extends State<SleeplyApp>
+    with WidgetsBindingObserver {
   _RootView _currentView = _RootView.splash;
   final GlobalKey<NavigatorState> _navKey = GlobalKey<NavigatorState>();
   bool _pendingNativeSleepLock = false;
@@ -37,6 +38,7 @@ class _SleeplyAppState extends State<SleeplyApp> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     // AlarmManager native dapat memicu Sleep Lock maupun alarm bangun saat
     // aplikasi masih berjalan di latar belakang atau berada di layar lain.
     _deviceAdminService = context.read<DeviceAdminService>();
@@ -45,6 +47,9 @@ class _SleeplyAppState extends State<SleeplyApp> {
     );
     _deviceAdminService.setWakeAlarmTriggerHandler(
       _handleNativeWakeAlarmTrigger,
+    );
+    _deviceAdminService.setWakeSummaryTriggerHandler(
+      _handleNativeWakeSummaryTrigger,
     );
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -57,6 +62,77 @@ class _SleeplyAppState extends State<SleeplyApp> {
         onWakeTimeArrived: () => _triggerWakeAlarm(),
       );
     });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    super.didChangeAppLifecycleState(state);
+    if (state == AppLifecycleState.resumed) {
+      _handleAppResumed();
+    }
+  }
+
+  /// Saat aplikasi kembali ke depan setelah jam bangun: bila HP sudah tidak
+  /// terkunci, tutup sesi pending dengan waktu sekarang dan tampilkan
+  /// ringkasan Dashboard. Bila layar masih terkunci, tunggu ACTION_USER_PRESENT.
+  Future<void> _handleAppResumed() async {
+    if (!mounted) return;
+    if (_currentView != _RootView.main &&
+        _currentView != _RootView.wakeAlarm) {
+      return;
+    }
+    final session = context.read<SleepSessionProvider>();
+    // Beri kesempatan trigger native (alarm bangun/user present) diproses
+    // lebih dulu agar tidak terjadi pencatatan ganda.
+    await Future<void>.delayed(const Duration(milliseconds: 450));
+    if (!mounted) return;
+    if (_currentView != _RootView.main &&
+        _currentView != _RootView.wakeAlarm) {
+      return;
+    }
+
+    final pendingSummary =
+        await _deviceAdminService.consumeWakeSummaryTrigger() ??
+        await _deviceAdminService.takeStashedWakeSummaryTrigger();
+    if (pendingSummary != null) {
+      await _deviceAdminService.clearPendingWakeSummaryTrigger();
+      if (mounted) {
+        await _finalizePendingSleepOnUserPresent(nativeInfo: pendingSummary);
+      }
+      return;
+    }
+
+    final snapshot = await _deviceAdminService.getPendingSleepSnapshot();
+    final snapshotPending =
+        snapshot != null &&
+        snapshot['active'] != true &&
+        ((snapshot['startTimeMs'] as num?)?.toInt() ?? 0) > 0;
+    if (!session.hasPendingSleep && !snapshotPending) return;
+
+    // Jangan finalisasi selama layar HP masih terkunci.
+    if (await _deviceAdminService.isDeviceLocked()) return;
+    if (!mounted) return;
+    if (_currentView != _RootView.main &&
+        _currentView != _RootView.wakeAlarm) {
+      return;
+    }
+
+    final targetMs =
+        session.pendingSleep?.wakeTargetMs ??
+        (snapshot?['wakeTargetMs'] as num?)?.toInt() ??
+        0;
+    if (targetMs <= 0 ||
+        DateTime.now().millisecondsSinceEpoch < targetMs) {
+      return;
+    }
+
+    await _finalizePendingSleepOnUserPresent(nativeInfo: snapshot);
+  }
+
+  DateTime? _triggeredAtFrom(Map<String, dynamic> data) {
+    final ms = (data['triggeredAtMs'] as num?)?.toInt();
+    if (ms == null || ms <= 0) return null;
+    return DateTime.fromMillisecondsSinceEpoch(ms);
   }
 
   Future<void> _handleNativeSleepLockTrigger(Map<String, dynamic> data) async {
@@ -82,7 +158,10 @@ class _SleeplyAppState extends State<SleeplyApp> {
 
     await deviceAdmin.clearPendingSleepLockTrigger();
     if (!mounted) return;
-    await _openSleepLock(isAuto: true);
+    await _openSleepLock(
+      isAuto: true,
+      startAt: _triggeredAtFrom(data),
+    );
   }
 
   Future<void> _handleNativeWakeAlarmTrigger(
@@ -97,10 +176,28 @@ class _SleeplyAppState extends State<SleeplyApp> {
 
     await _deviceAdminService.clearPendingWakeAlarmTrigger();
     if (!mounted) return;
-    await _triggerWakeAlarm();
+    await _handleWakeTimeArrived(nativeInfo: data);
   }
 
-  Future<void> _openSleepLock({bool isAuto = false}) async {
+  Future<void> _handleNativeWakeSummaryTrigger(
+    Map<String, dynamic> data,
+  ) async {
+    if (!mounted) return;
+
+    if (_currentView == _RootView.splash) {
+      // SplashScreen membaca trigger HP dibuka saat bootstrap.
+      return;
+    }
+
+    await _deviceAdminService.clearPendingWakeSummaryTrigger();
+    if (!mounted) return;
+    await _finalizePendingSleepOnUserPresent(nativeInfo: data);
+  }
+
+  Future<void> _openSleepLock({
+    bool isAuto = false,
+    DateTime? startAt,
+  }) async {
     final schedProv = context.read<ScheduleProvider>();
     final settingsProv = context.read<SettingsProvider>();
     final sessionProv = context.read<SleepSessionProvider>();
@@ -108,6 +205,7 @@ class _SleeplyAppState extends State<SleeplyApp> {
     final entered = await sessionProv.enterSleepLock(
       activeSchedule: schedProv.activeSchedule,
       settings: settingsProv.settings,
+      startAt: startAt,
       onRequestAdminPermission: () async {
         final ctx = _navKey.currentContext;
         if (ctx == null) return false;
@@ -153,10 +251,12 @@ class _SleeplyAppState extends State<SleeplyApp> {
     setState(() => _currentView = _RootView.main);
   }
 
-  /// Jam bangun tiba (timer Flutter per detik atau AlarmManager native):
-  /// keluar dari SleepLockScreen ke Dashboard, hentikan musik tidur, catat
-  /// sesi, matikan kiosk, lalu bunyikan alarm bangun.
-  Future<void> _triggerWakeAlarm() async {
+  /// Jam bangun jadwal tiba (timer Flutter per detik atau AlarmManager
+  /// native): lepas Sleep Lock/kiosk, simpan sesi sebagai pending, dan jangan
+  /// tutup catatan tidur sampai pengguna benar-benar membuka HP.
+  Future<void> _handleWakeTimeArrived({
+    Map<String, dynamic>? nativeInfo,
+  }) async {
     if (!mounted) return;
     final schedProv = context.read<ScheduleProvider>();
     final settingsProv = context.read<SettingsProvider>();
@@ -166,12 +266,50 @@ class _SleeplyAppState extends State<SleeplyApp> {
     final reportProv = context.read<ReportProvider>();
 
     setState(() => _currentView = _RootView.main);
-    await sessionProv.triggerWakeAlarm(
+    await sessionProv.handleWakeTimeArrived(
       settings: settingsProv.settings,
       activeSchedule: schedProv.activeSchedule,
       uid: authProv.user?.uid ?? 'local-user',
       historyProvider: historyProv,
       reportProvider: reportProv,
+      nativeInfo: nativeInfo,
+      onAutoStoppedUnattended: () {
+        if (mounted) setState(() => _currentView = _RootView.main);
+      },
+    );
+  }
+
+  Future<void> _triggerWakeAlarm() => _handleWakeTimeArrived();
+
+  /// Pengguna membuka HP (ACTION_USER_PRESENT) atau membuka aplikasi lagi:
+  /// catat waktu selesai tidur tepat saat itu dan tampilkan ringkasan.
+  Future<void> _finalizePendingSleepOnUserPresent({
+    Map<String, dynamic>? nativeInfo,
+  }) async {
+    if (!mounted) return;
+    final schedProv = context.read<ScheduleProvider>();
+    final settingsProv = context.read<SettingsProvider>();
+    final sessionProv = context.read<SleepSessionProvider>();
+    final authProv = context.read<AuthProvider>();
+    final historyProv = context.read<HistoryProvider>();
+    final reportProv = context.read<ReportProvider>();
+
+    final presentMs =
+        (nativeInfo?['userPresentAtMs'] as num?)?.toInt() ??
+        (nativeInfo?['triggeredAtMs'] as num?)?.toInt();
+    final presentAt = presentMs != null && presentMs > 0
+        ? DateTime.fromMillisecondsSinceEpoch(presentMs)
+        : DateTime.now();
+
+    setState(() => _currentView = _RootView.main);
+    await sessionProv.finalizePendingSleepOnUserPresent(
+      settings: settingsProv.settings,
+      activeSchedule: schedProv.activeSchedule,
+      uid: authProv.user?.uid ?? 'local-user',
+      historyProvider: historyProv,
+      reportProvider: reportProv,
+      presentAt: presentAt,
+      nativeInfo: nativeInfo,
       onAutoStoppedUnattended: () {
         if (mounted) setState(() => _currentView = _RootView.main);
       },
@@ -192,17 +330,36 @@ class _SleeplyAppState extends State<SleeplyApp> {
     );
   }
 
+  Future<void> _dismissWakeSummary() async {
+    final session = context.read<SleepSessionProvider>();
+    session.dismissWakeSummary();
+    if (!mounted) return;
+    setState(() => _currentView = _RootView.main);
+  }
+
   Future<void> _snoozeWakeAlarm() async {
     final session = context.read<SleepSessionProvider>();
     final minutes = session.activeWakeSnoozeMinutes;
     await session.snoozeWakeAlarm(
-      onSnoozeExpired: () {
-        if (mounted) _triggerWakeAlarm();
-      },
+      onSnoozeExpired: () => _triggerSnoozedWakeAlarm(),
     );
     if (!mounted) return;
     setState(() => _currentView = _RootView.main);
     showSleeplyToast(context, 'Alarm ditunda selama $minutes menit');
+  }
+
+  Future<void> _triggerSnoozedWakeAlarm() async {
+    if (!mounted) return;
+    final schedProv = context.read<ScheduleProvider>();
+    final settingsProv = context.read<SettingsProvider>();
+    final sessionProv = context.read<SleepSessionProvider>();
+    await sessionProv.triggerSnoozedWakeAlarm(
+      settings: settingsProv.settings,
+      activeSchedule: schedProv.activeSchedule,
+      onAutoStoppedUnattended: () {
+        if (mounted) setState(() => _currentView = _RootView.main);
+      },
+    );
   }
 
   @override
@@ -231,14 +388,18 @@ class _SleeplyAppState extends State<SleeplyApp> {
         ),
         Consumer<SleepSessionProvider>(
           builder: (context, session, _) {
-            if (!session.isWakeAlarmOpen) return const SizedBox.shrink();
+            final showAlarm = session.isWakeAlarmOpen;
+            final showSummary = session.isWakeSummaryOpen;
+            if (!showAlarm && !showSummary) return const SizedBox.shrink();
             final settings = context.watch<SettingsProvider>().settings;
             return WakeAlarmBanner(
               record: session.lastWakeRecord,
               snoozeMinutes: session.activeWakeSnoozeMinutes,
               repeatLabel: settings.repeatLabel,
+              showAlarmControls: showAlarm,
               onDismiss: _dismissWakeAlarm,
               onSnooze: _snoozeWakeAlarm,
+              onCloseSummary: _dismissWakeSummary,
             );
           },
         ),
@@ -257,21 +418,41 @@ class _SleeplyAppState extends State<SleeplyApp> {
           onRecoverWakeAlarm: (trigger) async {
             await _deviceAdminService.clearPendingWakeAlarmTrigger();
             if (!mounted) return;
-            await _triggerWakeAlarm();
+            await _handleWakeTimeArrived(nativeInfo: trigger);
           },
-          onRecoverSleepLock: (nativeTriggered) async {
+          onRecoverWakeSummary: (trigger) async {
+            await _deviceAdminService.clearPendingWakeSummaryTrigger();
+            if (!mounted) return;
+            await _finalizePendingSleepOnUserPresent(nativeInfo: trigger);
+          },
+          onRecoverSleepLock: (nativeTriggered, triggeredAt) async {
             _pendingNativeSleepLock = false;
-            final saved = context
-                .read<SleepSessionProvider>()
-                .getSavedSessionForRecovery();
-            if (saved != null || nativeTriggered) {
-              await context.read<SleepSessionProvider>().enterSleepLock(
+            final sessionProv = context.read<SleepSessionProvider>();
+            final saved = sessionProv.getSavedSessionForRecovery();
+            if (nativeTriggered) {
+              // Jadwal tidur baru dimulai: timpa total sesi lama (termasuk
+              // sisa session_start_time dari jadwal sebelumnya).
+              await sessionProv.enterSleepLock(
                 activeSchedule: context.read<ScheduleProvider>().activeSchedule,
                 settings: context.read<SettingsProvider>().settings,
                 onRequestAdminPermission: () async => true,
-                recoveredStartTime: saved != null
-                    ? DateTime.fromMillisecondsSinceEpoch(saved.startTimeMs)
-                    : null,
+                startAt: triggeredAt ?? DateTime.now(),
+              );
+              if (mounted) setState(() => _currentView = _RootView.sleepLock);
+            } else if (saved != null) {
+              await sessionProv.enterSleepLock(
+                activeSchedule: context.read<ScheduleProvider>().activeSchedule,
+                settings: context.read<SettingsProvider>().settings,
+                onRequestAdminPermission: () async => true,
+                recovering: true,
+              );
+              if (mounted) setState(() => _currentView = _RootView.sleepLock);
+            } else if (triggeredAt != null) {
+              await sessionProv.enterSleepLock(
+                activeSchedule: context.read<ScheduleProvider>().activeSchedule,
+                settings: context.read<SettingsProvider>().settings,
+                onRequestAdminPermission: () async => true,
+                startAt: triggeredAt,
               );
               if (mounted) setState(() => _currentView = _RootView.sleepLock);
             } else {
@@ -307,8 +488,10 @@ class _SleeplyAppState extends State<SleeplyApp> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _deviceAdminService.setSleepLockTriggerHandler(null);
     _deviceAdminService.setWakeAlarmTriggerHandler(null);
+    _deviceAdminService.setWakeSummaryTriggerHandler(null);
     super.dispose();
   }
 }

@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 
 import '../models/active_sleep_session.dart';
 import '../models/app_settings.dart';
+import '../models/pending_sleep_session.dart';
 import '../models/sleep_record.dart';
 import '../models/sleep_schedule.dart';
 import '../models/wake_alarm_tone.dart';
@@ -34,10 +35,16 @@ class SleepSessionProvider extends ChangeNotifier {
   final NotificationLogProvider _notificationLogs;
 
   ActiveSleepSession? _activeSession;
+  PendingSleepSession? _pendingSleep;
   bool _isSleepLockOpen = false;
   bool _isWakeAlarmOpen = false;
+  bool _isWakeSummaryOpen = false;
   int _activeWakeSnoozeMinutes = 5;
+  int? _activeWakeLimitMs;
   bool _wakeArrivalNotified = false;
+  bool _wakeTimeHandled = false;
+  bool _wakeAlarmStarted = false;
+  bool _wakeAlarmDismissed = false;
   SleepRecord? _lastWakeRecord;
 
   DateTime? _snooze60ResumeAt;
@@ -57,8 +64,12 @@ class SleepSessionProvider extends ChangeNotifier {
       '$_mathA × $_mathB ${_mathUsePlus ? '+' : '−'} $_mathC = ?';
 
   ActiveSleepSession? get activeSession => _activeSession;
+  PendingSleepSession? get pendingSleep => _pendingSleep;
+  bool get hasPendingSleep =>
+      _pendingSleep != null || _cache.getPendingSleep() != null;
   bool get isSleepLockOpen => _isSleepLockOpen;
   bool get isWakeAlarmOpen => _isWakeAlarmOpen;
+  bool get isWakeSummaryOpen => _isWakeSummaryOpen;
   SleepRecord? get lastWakeRecord => _lastWakeRecord;
   int get activeWakeSnoozeMinutes => _activeWakeSnoozeMinutes;
 
@@ -86,6 +97,102 @@ class SleepSessionProvider extends ChangeNotifier {
     return target;
   }
 
+  /// Batas akhir alarm boleh berbunyi:
+  /// `wakeTarget + repeatCount * snoozeInterval`.
+  /// `null` berarti tanpa batas (repeat "Terus menerus").
+  int? _wakeLimitMsFor(DateTime wakeTarget, AppSettings settings) {
+    if (settings.repeatCount == 'forever') return null;
+    final count = int.tryParse(settings.repeatCount) ?? 3;
+    final snoozeMinutes = settings.snoozeMinutes < 1
+        ? 1
+        : settings.snoozeMinutes;
+    return wakeTarget.millisecondsSinceEpoch +
+        count * snoozeMinutes * 60 * 1000;
+  }
+
+  void _setActiveWakeMeta(PendingSleepSession pending) {
+    _activeWakeLimitMs = pending.wakeLimitMs;
+  }
+
+  PendingSleepSession? _pendingFromNativeInfo(
+    Map<String, dynamic> info, {
+    DateTime? fallbackNow,
+  }) {
+    final startMs = (info['startTimeMs'] as num?)?.toInt() ?? 0;
+    if (startMs <= 0) return null;
+    final now = fallbackNow ?? DateTime.now();
+    final targetMs =
+        (info['wakeTargetMs'] as num?)?.toInt() ??
+        now.millisecondsSinceEpoch;
+    final limitRaw = (info['wakeLimitMs'] as num?)?.toInt();
+    final start = DateTime.fromMillisecondsSinceEpoch(startMs);
+    return PendingSleepSession(
+      startTimeMs: startMs,
+      bedtime:
+          (info['bedtime'] as String?) ?? DateFormatters.formatHHMM(start),
+      waketime:
+          (info['waketime'] as String?) ??
+          DateFormatters.formatHHMM(DateTime.fromMillisecondsSinceEpoch(targetMs)),
+      wakeTargetMs: targetMs,
+      wakeLimitMs: (limitRaw == null || limitRaw <= 0) ? null : limitRaw,
+      scheduleId: info['scheduleId'] as String?,
+    );
+  }
+
+  SleepRecord _buildRecord(DateTime start, DateTime end, int totalMins) {
+    final effective = SleepValidators.getEffectiveSleepDate(start);
+    return SleepRecord(
+      id: 'hist-${end.millisecondsSinceEpoch}',
+      timestamp: effective.millisecondsSinceEpoch,
+      dateLabel: DateFormatters.formatRecordDateLabel(effective),
+      shortDay: DateFormatters.shortWeekday(effective),
+      bedtime: DateFormatters.formatHHMM(start),
+      waketime: DateFormatters.formatHHMM(end),
+      durationHours: double.parse((totalMins / 60.0).toStringAsFixed(4)),
+      durationLabel: DateFormatters.formatMinsToHM(totalMins),
+      cancelled: false,
+    );
+  }
+
+  Future<void> _clearPendingSleepState() async {
+    _pendingSleep = null;
+    await _cache.savePendingSleep(null);
+    await _deviceAdminService.clearPendingSleep();
+  }
+
+  void _resetWakeFlags() {
+    _wakeSnoozeTimer?.cancel();
+    _wakeSnoozeTimer = null;
+    _isWakeAlarmOpen = false;
+    _isWakeSummaryOpen = false;
+    _wakeArrivalNotified = false;
+    _wakeTimeHandled = false;
+    _wakeAlarmStarted = false;
+    _wakeAlarmDismissed = false;
+    _activeWakeLimitMs = null;
+  }
+
+  Future<void> _playWakeTone(
+    AppSettings settings,
+    SleepSchedule? activeSchedule,
+    VoidCallback onAutoStoppedUnattended,
+  ) async {
+    final tone = WakeAlarmTone.byId(
+      activeSchedule?.wakeMusicId ?? settings.defaultWakeAlarmId,
+    );
+    await _audioService.playWakeAlarm(
+      tone,
+      context: 'wake-alarm',
+      loop: true,
+      repeatCount: settings.repeatCount,
+      onAutoStopUnattended: () {
+        _isWakeAlarmOpen = false;
+        notifyListeners();
+        onAutoStoppedUnattended();
+      },
+    );
+  }
+
   void startTicker({
     required SleepSchedule? Function() getActiveSchedule,
     required AppSettings Function() getSettings,
@@ -106,14 +213,22 @@ class SleepSessionProvider extends ChangeNotifier {
       final currentHM = DateFormatters.formatHHMM(now);
       final minuteKey = '${now.year}-${now.month}-${now.day}-$currentHM';
 
-      // Timer Flutter per detik: picu alarm bangun tepat saat jam bangun tiba
-      // (pelengkap AlarmManager.setAlarmClock native).
-      if (_isSleepLockOpen &&
-          _activeSession != null &&
-          !_isWakeAlarmOpen &&
+      // Timer Flutter per detik: picu pelepasan Sleep Lock tepat saat jam
+      // bangun tiba (pelengkap AlarmManager.setAlarmClock native).
+      if ((_activeSession != null || _pendingSleep != null) &&
           !_wakeArrivalNotified &&
           onWakeTimeArrived != null) {
-        final target = _wakeTargetFor(_activeSession!);
+        final active =
+            _activeSession ?? _cache.getActiveSession();
+        DateTime? target;
+        if (active != null && active.active) {
+          target = _wakeTargetFor(active);
+        } else {
+          final pending = _pendingSleep ?? _cache.getPendingSleep();
+          if (pending != null) {
+            target = DateTime.fromMillisecondsSinceEpoch(pending.wakeTargetMs);
+          }
+        }
         if (target != null && !now.isBefore(target)) {
           _wakeArrivalNotified = true;
           onWakeTimeArrived();
@@ -126,6 +241,7 @@ class SleepSessionProvider extends ChangeNotifier {
       _lastObservedMinuteKey = minuteKey;
 
       if (!isAuthenticated() || _isSleepLockOpen || _isWakeAlarmOpen) return;
+      if (_pendingSleep != null || _isWakeSummaryOpen) return;
 
       final active = getActiveSchedule();
       if (active == null) return;
@@ -147,12 +263,18 @@ class SleepSessionProvider extends ChangeNotifier {
     return _cache.getActiveSession();
   }
 
-  /// BB-08: Pastikan izin Device Administrator aktif sebelum mengunci layar.
+  /// Masuk Sleep Lock untuk jadwal tidur aktif.
+  ///
+  /// [startAt] menimpa jam mulai sesi sebelumnya agar jam mulai tepat saat
+  /// jadwal benar-benar dimulai (mis. 01:35, bukan sisa sesi 23:40).
+  /// [recovering] hanya dipakai saat memulihkan sesi tidur yang memang masih
+  /// berjalan setelah aplikasi dibuka ulang.
   Future<bool> enterSleepLock({
     required SleepSchedule? activeSchedule,
     required AppSettings settings,
     required Future<bool> Function() onRequestAdminPermission,
-    DateTime? recoveredStartTime,
+    DateTime? startAt,
+    bool recovering = false,
   }) async {
     if (!settings.deviceAdmin) {
       final granted = await onRequestAdminPermission();
@@ -168,36 +290,47 @@ class SleepSessionProvider extends ChangeNotifier {
     _snooze60Timer?.cancel();
     _snooze60ResumeAt = null;
 
-    final hadSavedSession = _cache.getActiveSession() != null;
-    final startMs =
-        recoveredStartTime?.millisecondsSinceEpoch ??
-        DateTime.now().millisecondsSinceEpoch;
-    final bedtime = activeSchedule?.bedtime ?? '22:30';
-    final waketime = activeSchedule?.waketime ?? '05:30';
+    final savedSession = _cache.getActiveSession();
+    final hadSavedSession = savedSession != null;
+    final now = DateTime.now();
+    final startDate = recovering && savedSession != null
+        ? DateTime.fromMillisecondsSinceEpoch(savedSession.startTimeMs)
+        : (startAt ?? now);
+    final startMs = startDate.millisecondsSinceEpoch;
+    final bedtime = activeSchedule?.bedtime ??
+        (recovering && savedSession != null ? savedSession.bedtime : '22:30');
+    final waketime = activeSchedule?.waketime ??
+        (recovering && savedSession != null ? savedSession.waketime : '05:30');
+
+    // Sesi baru selalu menimpa total sesi & pending lama (tidak menyisakan
+    // session_start_time dari jadwal sebelumnya).
+    await _cache.saveActiveSession(null);
+    await _clearPendingSleepState();
+    _pendingSleep = null;
+    _resetWakeFlags();
+    _lastWakeRecord = null;
 
     _activeSession = ActiveSleepSession(
       active: true,
       startTimeMs: startMs,
       bedtime: bedtime,
       waketime: waketime,
-      scheduleId: activeSchedule?.id,
+      scheduleId: activeSchedule?.id ??
+          (recovering && savedSession != null ? savedSession.scheduleId : null),
     );
     await _cache.saveActiveSession(_activeSession);
 
-    if (!hadSavedSession) {
+    if (!recovering || !hadSavedSession) {
       await _notificationLogs.logSleepLockOn(
         startTime: DateTime.fromMillisecondsSinceEpoch(startMs),
       );
     }
 
-    _isWakeAlarmOpen = false;
     _isSleepLockOpen = true;
-    _wakeArrivalNotified = false;
-    _lastWakeRecord = null;
     notifyListeners();
 
-    // Aktifkan penjaga layar kunci native. Jangan panggil lockNow(): Sleep
-    // Lock menimpa layar aktif dengan SleepLockScreen tanpa mematikan layar.
+    // Aktifkan penjaga layar kunci native. Jangan matikan/mengunci paksa
+    // layar di sini: Sleep Lock menimpa layar aktif dengan SleepLockScreen.
     await _deviceAdminService.setSleepLockActive(true);
     // Kunci ketat (startLockTask) selama sesi tidur berlangsung.
     await _deviceAdminService.enableKioskLock();
@@ -205,10 +338,16 @@ class SleepSessionProvider extends ChangeNotifier {
     // Jadwalkan alarm bangun native (setAlarmClock) tepat detik ke-00.
     final wakeTarget = _wakeTargetFor(_activeSession!);
     if (wakeTarget != null) {
+      final limitMs = _wakeLimitMsFor(wakeTarget, settings);
+      _activeWakeLimitMs = limitMs;
       await _deviceAdminService.scheduleWakeAlarm(
         triggerAtMs: wakeTarget.millisecondsSinceEpoch,
-        scheduleId: activeSchedule?.id,
+        scheduleId: activeSchedule?.id ?? _activeSession!.scheduleId,
         scheduleTitle: activeSchedule?.label,
+        startTimeMs: startMs,
+        bedtime: bedtime,
+        waketime: waketime,
+        wakeLimitMs: limitMs ?? 0,
       );
     }
     return true;
@@ -260,9 +399,10 @@ class SleepSessionProvider extends ChangeNotifier {
     await _deviceAdminService.disableKioskLock();
     await _deviceAdminService.cancelWakeAlarm();
     await _cache.saveActiveSession(null);
+    await _clearPendingSleepState();
     _activeSession = null;
     _isSleepLockOpen = false;
-    _wakeArrivalNotified = false;
+    _resetWakeFlags();
 
     if (hadSession) {
       await _notificationLogs.logSleepLockCancelled(
@@ -295,6 +435,7 @@ class SleepSessionProvider extends ChangeNotifier {
     await _deviceAdminService.disableKioskLock();
     await _deviceAdminService.cancelWakeAlarm();
     await _cache.saveActiveSession(null);
+    await _clearPendingSleepState();
 
     final now = DateTime.now();
     final startTime = _sessionStartTime(now);
@@ -328,7 +469,7 @@ class SleepSessionProvider extends ChangeNotifier {
 
     _activeSession = null;
     _isSleepLockOpen = false;
-    _wakeArrivalNotified = false;
+    _resetWakeFlags();
     notifyListeners();
     return record;
   }
@@ -345,6 +486,7 @@ class SleepSessionProvider extends ChangeNotifier {
     await _deviceAdminService.disableKioskLock();
     await _deviceAdminService.cancelWakeAlarm();
     await _cache.saveActiveSession(null);
+    await _clearPendingSleepState();
 
     final now = DateTime.now();
     final startTime = _sessionStartTime(now);
@@ -379,17 +521,150 @@ class SleepSessionProvider extends ChangeNotifier {
 
     _activeSession = null;
     _isSleepLockOpen = false;
-    _wakeArrivalNotified = false;
+    _resetWakeFlags();
     notifyListeners();
     return record;
   }
 
-  /// Dipanggil saat jam bangun tiba, baik dari timer Flutter per detik maupun
-  /// dari AlarmManager.setAlarmClock native.
+  /// Dipanggil tepat saat jam bangun jadwal tiba (timer Flutter per detik
+  /// maupun AlarmManager native).
   ///
-  /// Urutan: matikan Sleep Lock native + kiosk, hentikan musik tidur, catat
-  /// durasi tidur aktual ke Riwayat/Laporan/Log Notifikasi, lalu bunyikan nada
-  /// alarm bangun dengan volume jelas.
+  /// Urutan: lepas penguncian (Sleep Lock native, kiosk lock, alarm native),
+  /// pindahkan sesi menjadi `pending_sleep_start_time` (BELUM dicatat selesai),
+  /// lalu hanya bunyikan alarm bila masih dalam batas
+  /// `wakeTime + repeatCount * snoozeInterval`. Bila batas sudah terlewat,
+  /// sesi langsung ditutup dengan waktu sekarang dan tampil ringkasan tanpa
+  /// alarm/layar alarm.
+  Future<SleepRecord?> handleWakeTimeArrived({
+    required AppSettings settings,
+    required SleepSchedule? activeSchedule,
+    required VoidCallback onAutoStoppedUnattended,
+    String uid = 'local-user',
+    HistoryProvider? historyProvider,
+    ReportProvider? reportProvider,
+    DateTime? reachedAt,
+    Map<String, dynamic>? nativeInfo,
+  }) async {
+    final now = reachedAt ?? DateTime.now();
+    await _deviceAdminService.setSleepLockActive(false);
+    await _deviceAdminService.disableKioskLock();
+    await _deviceAdminService.cancelWakeAlarm();
+    _isSleepLockOpen = false;
+
+    _pendingSleep ??= _cache.getPendingSleep();
+    if (_pendingSleep == null && _activeSession == null) {
+      final saved = _cache.getActiveSession();
+      if (saved != null && saved.active) {
+        _activeSession = saved;
+      }
+    }
+
+    // Hindari pemrosesan ganda (mis. timer Flutter + alarm native).
+    if (_wakeTimeHandled && _pendingSleep != null) {
+      _activeSession = null;
+      notifyListeners();
+      return null;
+    }
+
+    if (_pendingSleep == null) {
+      final active = _activeSession ?? _cache.getActiveSession();
+      PendingSleepSession? pending;
+      if (active != null && active.active) {
+        final target = _wakeTargetFor(active);
+        final targetMs =
+            (nativeInfo?['wakeTargetMs'] as num?)?.toInt() ??
+            target?.millisecondsSinceEpoch ??
+            now.millisecondsSinceEpoch;
+        pending = PendingSleepSession(
+          startTimeMs: active.startTimeMs,
+          bedtime: active.bedtime,
+          waketime: active.waketime,
+          wakeTargetMs: targetMs,
+          wakeLimitMs: _wakeLimitMsFor(
+            DateTime.fromMillisecondsSinceEpoch(targetMs),
+            settings,
+          ),
+          scheduleId: active.scheduleId,
+        );
+      } else if (nativeInfo != null) {
+        pending = _pendingFromNativeInfo(nativeInfo, fallbackNow: now);
+      }
+      if (pending != null) {
+        _pendingSleep = pending;
+        await _cache.savePendingSleep(pending);
+        await _deviceAdminService.savePendingSleep(
+          startTimeMs: pending.startTimeMs,
+          bedtime: pending.bedtime,
+          waketime: pending.waketime,
+          wakeTargetMs: pending.wakeTargetMs,
+          wakeLimitMs: pending.wakeLimitMs,
+          scheduleId: pending.scheduleId,
+        );
+        await _cache.saveActiveSession(null);
+        _setActiveWakeMeta(pending);
+      }
+    }
+
+    _activeSession = null;
+    _pendingSleep ??= _cache.getPendingSleep();
+    final pending = _pendingSleep;
+    _wakeArrivalNotified = true;
+    _wakeTimeHandled = true;
+    _activeWakeSnoozeMinutes = settings.snoozeMinutes;
+    if (pending != null) {
+      // Pastikan penyimpanan native juga memuat pending, termasuk saat
+      // timer Flutter (bukan AlarmManager) yang memicu jam bangun.
+      await _cache.savePendingSleep(pending);
+      await _deviceAdminService.savePendingSleep(
+        startTimeMs: pending.startTimeMs,
+        bedtime: pending.bedtime,
+        waketime: pending.waketime,
+        wakeTargetMs: pending.wakeTargetMs,
+        wakeLimitMs: pending.wakeLimitMs,
+        scheduleId: pending.scheduleId,
+      );
+    }
+    if (pending == null) {
+      notifyListeners();
+      return null;
+    }
+    _setActiveWakeMeta(pending);
+
+    if (!pending.isWithinWakeWindow(now)) {
+      // Batas repeat/snooze terlambat: jangan bunyikan alarm, jangan tampilkan
+      // layar alarm lagi. Catat tidur saat ini dan tampilkan ringkasan.
+      return finalizePendingSleepOnUserPresent(
+        settings: settings,
+        activeSchedule: activeSchedule,
+        onAutoStoppedUnattended: onAutoStoppedUnattended,
+        uid: uid,
+        historyProvider: historyProvider,
+        reportProvider: reportProvider,
+        presentAt: now,
+        forceNoAlarm: true,
+      );
+    }
+
+    // Hentikan musik tidur sebelum alarm bangun berbunyi.
+    await _audioService.stopAll();
+    if (settings.wakeAlarmEnabled && !_wakeAlarmDismissed) {
+      _isWakeAlarmOpen = true;
+      _isWakeSummaryOpen = false;
+      _wakeAlarmStarted = true;
+      notifyListeners();
+      await _playWakeTone(
+        settings,
+        activeSchedule,
+        onAutoStoppedUnattended,
+      );
+    } else {
+      _isWakeAlarmOpen = false;
+      notifyListeners();
+    }
+    return null;
+  }
+
+  /// Kompatibilitas lama: memanggil pelepasan Sleep Lock saat jam bangun.
   Future<SleepRecord?> triggerWakeAlarm({
     required AppSettings settings,
     required SleepSchedule? activeSchedule,
@@ -397,80 +672,132 @@ class SleepSessionProvider extends ChangeNotifier {
     String uid = 'local-user',
     HistoryProvider? historyProvider,
     ReportProvider? reportProvider,
+  }) {
+    return handleWakeTimeArrived(
+      settings: settings,
+      activeSchedule: activeSchedule,
+      onAutoStoppedUnattended: onAutoStoppedUnattended,
+      uid: uid,
+      historyProvider: historyProvider,
+      reportProvider: reportProvider,
+    );
+  }
+
+  /// Dipanggil saat pengguna benar-benar membuka HP (ACTION_USER_PRESENT)
+  /// atau membuka kembali aplikasi setelah waktu bangun. Menutup sesi tidur
+  /// dengan waktu selesai [presentAt], lalu menampilkan ringkasan di Dashboard.
+  Future<SleepRecord?> finalizePendingSleepOnUserPresent({
+    required AppSettings settings,
+    required SleepSchedule? activeSchedule,
+    required VoidCallback onAutoStoppedUnattended,
+    String uid = 'local-user',
+    HistoryProvider? historyProvider,
+    ReportProvider? reportProvider,
+    DateTime? presentAt,
+    Map<String, dynamic>? nativeInfo,
+    bool forceNoAlarm = false,
   }) async {
-    if (_isWakeAlarmOpen) return null;
-    _isWakeAlarmOpen = true;
-    _wakeArrivalNotified = true;
-    _wakeSnoozeTimer?.cancel();
-    _wakeSnoozeTimer = null;
-
-    // Lepaskan Sleep Lock, penjaga layar, mode kiosk, dan alarm bangun native.
-    await _deviceAdminService.setSleepLockActive(false);
-    await _deviceAdminService.disableKioskLock();
-    await _deviceAdminService.cancelWakeAlarm();
-
-    // Hentikan musik tidur terlebih dahulu sebelum alarm berbunyi.
-    await _audioService.stopAll();
-
-    final now = DateTime.now();
-    SleepRecord? record;
-    final sessionForWake = _activeSession ?? _cache.getActiveSession();
-    final startTime =
-        sessionForWake != null && sessionForWake.active
-        ? DateTime.fromMillisecondsSinceEpoch(sessionForWake.startTimeMs)
-        : null;
-    if (startTime != null) {
-      final totalMins = _actualMinutesBetween(startTime, now);
-      final effective = SleepValidators.getEffectiveSleepDate(startTime);
-      final durationHours = double.parse(
-        (totalMins / 60.0).toStringAsFixed(4),
-      );
-      record = SleepRecord(
-        id: 'hist-${now.millisecondsSinceEpoch}',
-        timestamp: effective.millisecondsSinceEpoch,
-        dateLabel: DateFormatters.formatRecordDateLabel(effective),
-        shortDay: DateFormatters.shortWeekday(effective),
-        bedtime: DateFormatters.formatHHMM(startTime),
-        waketime: DateFormatters.formatHHMM(now),
-        durationHours: durationHours,
-        durationLabel: DateFormatters.formatMinsToHM(totalMins),
-        cancelled: false,
-      );
-      _lastWakeRecord = record;
-      if (historyProvider != null) {
-        await historyProvider.addRecord(uid, record);
-      }
-      reportProvider?.addLocalRecord(record);
-      await _notificationLogs.logSleepLockCompleted(
-        durationMinutes: totalMins,
-        finishedAt: now,
-      );
+    final end = presentAt ?? DateTime.now();
+    var pending = _pendingSleep ?? _cache.getPendingSleep();
+    if (pending == null && nativeInfo != null) {
+      pending = _pendingFromNativeInfo(nativeInfo, fallbackNow: end);
     }
+    if (pending == null) {
+      final active = _activeSession ?? _cache.getActiveSession();
+      if (active != null && active.active) {
+        final target = _wakeTargetFor(active);
+        if (target != null && !end.isBefore(target)) {
+          pending = PendingSleepSession(
+            startTimeMs: active.startTimeMs,
+            bedtime: active.bedtime,
+            waketime: active.waketime,
+            wakeTargetMs: target.millisecondsSinceEpoch,
+            wakeLimitMs: _wakeLimitMsFor(target, settings),
+            scheduleId: active.scheduleId,
+          );
+        }
+      }
+    }
+
+    // Sudah pernah dicatat: jangan catat ganda.
+    if (pending == null) {
+      final existing = _lastWakeRecord;
+      if (existing != null) {
+        _activeSession = null;
+        _isSleepLockOpen = false;
+        final limit = _activeWakeLimitMs;
+        final withinWindow = limit == null ||
+            limit <= 0 ||
+            end.millisecondsSinceEpoch <= limit;
+        if (forceNoAlarm || !withinWindow || _wakeAlarmDismissed) {
+          _wakeSnoozeTimer?.cancel();
+          _wakeSnoozeTimer = null;
+          await _audioService.stopAll();
+          _isWakeAlarmOpen = false;
+          _isWakeSummaryOpen = true;
+        } else if (_isWakeAlarmOpen) {
+          _isWakeSummaryOpen = false;
+        }
+        notifyListeners();
+      }
+      return existing;
+    }
+
+    _setActiveWakeMeta(pending);
+    _pendingSleep = pending;
+
+    final start = DateTime.fromMillisecondsSinceEpoch(pending.startTimeMs);
+    final totalMins = _actualMinutesBetween(start, end);
+    final record = _buildRecord(start, end, totalMins);
+
+    _lastWakeRecord = record;
+    _activeSession = null;
+    _pendingSleep = null;
+    _isSleepLockOpen = false;
+    _wakeArrivalNotified = true;
+    _wakeTimeHandled = true;
 
     await _cache.saveActiveSession(null);
-    _activeSession = null;
-    _isSleepLockOpen = false;
-    _activeWakeSnoozeMinutes = settings.snoozeMinutes;
-    notifyListeners();
+    await _cache.savePendingSleep(null);
+    await _deviceAdminService.clearPendingSleep();
 
-    if (settings.wakeAlarmEnabled) {
-      final tone = WakeAlarmTone.byId(
-        activeSchedule?.wakeMusicId ?? settings.defaultWakeAlarmId,
-      );
-      await _audioService.playWakeAlarm(
-        tone,
-        context: 'wake-alarm',
-        loop: true,
-        repeatCount: settings.repeatCount,
-        onAutoStopUnattended: () {
-          _isWakeAlarmOpen = false;
-          notifyListeners();
-          onAutoStoppedUnattended();
-        },
-      );
-    } else {
-      await _audioService.stopAll();
+    if (historyProvider != null) {
+      await historyProvider.addRecord(uid, record);
     }
+    reportProvider?.addLocalRecord(record);
+    await _notificationLogs.logSleepLockCompleted(
+      durationMinutes: totalMins,
+      finishedAt: end,
+    );
+
+    final withinWindow = !forceNoAlarm && pending.isWithinWakeWindow(end);
+    final alarmActive =
+        withinWindow &&
+        settings.wakeAlarmEnabled &&
+        !_wakeAlarmDismissed &&
+        (!_wakeAlarmStarted || _isWakeAlarmOpen);
+
+    if (alarmActive) {
+      _isWakeAlarmOpen = true;
+      _isWakeSummaryOpen = false;
+      if (!_wakeAlarmStarted) {
+        _wakeAlarmStarted = true;
+        notifyListeners();
+        await _playWakeTone(settings, activeSchedule, onAutoStoppedUnattended);
+      }
+    } else {
+      if (!withinWindow ||
+          forceNoAlarm ||
+          !settings.wakeAlarmEnabled ||
+          _wakeAlarmDismissed) {
+        _wakeSnoozeTimer?.cancel();
+        _wakeSnoozeTimer = null;
+        await _audioService.stopAll();
+      }
+      _isWakeAlarmOpen = false;
+      _isWakeSummaryOpen = true;
+    }
+    notifyListeners();
     return record;
   }
 
@@ -482,14 +809,49 @@ class SleepSessionProvider extends ChangeNotifier {
   Future<void> snoozeWakeAlarm({required VoidCallback onSnoozeExpired}) async {
     await _audioService.stopAll();
     _isWakeAlarmOpen = false;
-    _wakeArrivalNotified = false;
+    _wakeAlarmDismissed = false;
     _wakeSnoozeTimer?.cancel();
     await _notificationService.scheduleSnoozeAlarm(_activeWakeSnoozeMinutes);
     _wakeSnoozeTimer = Timer(
       Duration(minutes: _activeWakeSnoozeMinutes),
-      onSnoozeExpired,
+      () {
+        _wakeSnoozeTimer = null;
+        onSnoozeExpired();
+      },
     );
     notifyListeners();
+  }
+
+  /// Memutar ulang nada alarm setelah masa tunda, tetap dibatasi
+  /// `wakeTime + repeatCount * snoozeInterval`.
+  Future<void> triggerSnoozedWakeAlarm({
+    required AppSettings settings,
+    required SleepSchedule? activeSchedule,
+    required VoidCallback onAutoStoppedUnattended,
+  }) async {
+    if (_wakeAlarmDismissed) return;
+    final now = DateTime.now();
+    final limit = _activeWakeLimitMs;
+    if (limit != null && limit > 0 && now.millisecondsSinceEpoch > limit) {
+      await _audioService.stopAll();
+      _isWakeAlarmOpen = false;
+      notifyListeners();
+      return;
+    }
+    if (!settings.wakeAlarmEnabled) {
+      await _audioService.stopAll();
+      _isWakeAlarmOpen = false;
+      notifyListeners();
+      return;
+    }
+    if (_pendingSleep == null && _lastWakeRecord == null) return;
+    _activeWakeSnoozeMinutes = settings.snoozeMinutes;
+    await _audioService.stopAll();
+    _isWakeAlarmOpen = true;
+    _isWakeSummaryOpen = false;
+    _wakeAlarmStarted = true;
+    notifyListeners();
+    await _playWakeTone(settings, activeSchedule, onAutoStoppedUnattended);
   }
 
   /// Mematikan nada alarm bangun tanpa mencatat ulang sesi tidur.
@@ -498,7 +860,13 @@ class SleepSessionProvider extends ChangeNotifier {
     _wakeSnoozeTimer = null;
     await _audioService.stopAll();
     _isWakeAlarmOpen = false;
-    _wakeArrivalNotified = false;
+    _wakeAlarmDismissed = true;
+    notifyListeners();
+  }
+
+  /// Menutup banner ringkasan "Selamat Pagi!" di Dashboard.
+  void dismissWakeSummary() {
+    _isWakeSummaryOpen = false;
     notifyListeners();
   }
 
@@ -509,39 +877,38 @@ class SleepSessionProvider extends ChangeNotifier {
     SleepSchedule? activeSchedule,
   }) async {
     _wakeSnoozeTimer?.cancel();
+    _wakeSnoozeTimer = null;
     await _audioService.stopAll();
     await _deviceAdminService.setSleepLockActive(false);
     await _deviceAdminService.disableKioskLock();
     await _deviceAdminService.cancelWakeAlarm();
-    await _cache.saveActiveSession(null);
 
-    // Bila sesi sudah dicatat saat alarm bangun tiba, jangan catat ganda.
     final existing = _lastWakeRecord;
-    if (existing != null && _activeSession == null) {
+    if (existing != null && _pendingSleep == null) {
       _isWakeAlarmOpen = false;
-      _wakeArrivalNotified = false;
+      _wakeAlarmDismissed = true;
       notifyListeners();
       return existing;
     }
 
     final now = DateTime.now();
-    final startTime = _sessionStartTime(now);
-    final totalMins = _actualMinutesBetween(startTime, now);
-    final effective = SleepValidators.getEffectiveSleepDate(startTime);
-
-    final record = SleepRecord(
-      id: 'hist-${now.millisecondsSinceEpoch}',
-      timestamp: effective.millisecondsSinceEpoch,
-      dateLabel: DateFormatters.formatRecordDateLabel(effective),
-      shortDay: DateFormatters.shortWeekday(effective),
-      bedtime: DateFormatters.formatHHMM(startTime),
-      waketime: DateFormatters.formatHHMM(now),
-      durationHours: double.parse((totalMins / 60.0).toStringAsFixed(4)),
-      durationLabel: DateFormatters.formatMinsToHM(totalMins),
-      cancelled: false,
-    );
+    final pending = _pendingSleep ?? _cache.getPendingSleep();
+    final active = _activeSession ?? _cache.getActiveSession();
+    final startMs = pending?.startTimeMs ??
+        active?.startTimeMs ??
+        now.millisecondsSinceEpoch;
+    final start = DateTime.fromMillisecondsSinceEpoch(startMs);
+    final totalMins = _actualMinutesBetween(start, now);
+    final record = _buildRecord(start, now, totalMins);
 
     _lastWakeRecord = record;
+    _pendingSleep = null;
+    _activeSession = null;
+    _isSleepLockOpen = false;
+    await _cache.saveActiveSession(null);
+    await _cache.savePendingSleep(null);
+    await _deviceAdminService.clearPendingSleep();
+
     await historyProvider.addRecord(uid, record);
     reportProvider.addLocalRecord(record);
     await _notificationLogs.logSleepLockCompleted(
@@ -549,9 +916,11 @@ class SleepSessionProvider extends ChangeNotifier {
       finishedAt: now,
     );
 
-    _activeSession = null;
     _isWakeAlarmOpen = false;
-    _wakeArrivalNotified = false;
+    _isWakeSummaryOpen = false;
+    _wakeAlarmDismissed = true;
+    _wakeArrivalNotified = true;
+    _wakeTimeHandled = true;
     notifyListeners();
     return record;
   }

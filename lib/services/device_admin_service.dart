@@ -25,6 +25,9 @@ class DeviceAdminService {
   WakeAlarmTriggerHandler? _wakeAlarmTriggerHandler;
   Map<String, dynamic>? _stashedWakeAlarmTrigger;
 
+  WakeAlarmTriggerHandler? _wakeSummaryTriggerHandler;
+  Map<String, dynamic>? _stashedWakeSummaryTrigger;
+
   /// Menyimpan trigger yang sudah diambil lebih awal (mis. saat bootstrap)
   /// agar tetap dapat dibaca oleh alur pemulihan Sleep Lock di SplashScreen.
   void stashSleepLockTrigger(Map<String, dynamic>? trigger) {
@@ -59,6 +62,19 @@ class DeviceAdminService {
       }
       return true;
     }
+    if (call.method == 'wakeSummaryTriggered') {
+      final data = _normalizeMap(call.arguments);
+      final normalized = data.isEmpty
+          ? const {'source': 'native_user_present'}
+          : data;
+      final handler = _wakeSummaryTriggerHandler;
+      if (handler != null) {
+        await handler(normalized);
+      } else {
+        _stashedWakeSummaryTrigger = normalized;
+      }
+      return true;
+    }
     return null;
   }
 
@@ -68,6 +84,20 @@ class DeviceAdminService {
 
   void setWakeAlarmTriggerHandler(WakeAlarmTriggerHandler? handler) {
     _wakeAlarmTriggerHandler = handler;
+  }
+
+  void setWakeSummaryTriggerHandler(WakeAlarmTriggerHandler? handler) {
+    _wakeSummaryTriggerHandler = handler;
+  }
+
+  void stashWakeSummaryTrigger(Map<String, dynamic>? trigger) {
+    _stashedWakeSummaryTrigger = trigger;
+  }
+
+  Future<Map<String, dynamic>?> takeStashedWakeSummaryTrigger() async {
+    final trigger = _stashedWakeSummaryTrigger;
+    _stashedWakeSummaryTrigger = null;
+    return trigger;
   }
 
   void stashWakeAlarmTrigger(Map<String, dynamic>? trigger) {
@@ -166,12 +196,20 @@ class DeviceAdminService {
     required int triggerAtMs,
     String? scheduleId,
     String? scheduleTitle,
+    int? startTimeMs,
+    String? bedtime,
+    String? waketime,
+    int? wakeLimitMs,
   }) async {
     try {
       await _channel.invokeMethod<void>('scheduleWakeAlarm', {
         'triggerAtMs': triggerAtMs,
         'scheduleId': scheduleId,
         'scheduleTitle': scheduleTitle,
+        'startTimeMs': startTimeMs,
+        'bedtime': bedtime,
+        'waketime': waketime,
+        'wakeLimitMs': wakeLimitMs,
       });
     } on MissingPluginException {
       // Non-Android memakai timer Flutter.
@@ -212,6 +250,96 @@ class DeviceAdminService {
       // Tidak ada trigger native.
     } on PlatformException {
       // Abaikan.
+    }
+  }
+
+  /// Mengambil trigger "user present" (HP dibuka) yang membawa data sesi
+  /// tidur pending (jam mulai, jam bangun jadwal, batas alarm, waktu unlock).
+  Future<Map<String, dynamic>?> consumeWakeSummaryTrigger() async {
+    try {
+      final raw = await _channel.invokeMethod<dynamic>(
+        'consumeWakeSummaryTrigger',
+      );
+      final map = _normalizeMap(raw);
+      return map.isEmpty ? null : map;
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return null;
+    }
+  }
+
+  Future<void> clearPendingWakeSummaryTrigger() async {
+    try {
+      await _channel.invokeMethod<void>('clearPendingWakeSummaryTrigger');
+    } on MissingPluginException {
+      // Tidak ada trigger native.
+    } on PlatformException {
+      // Abaikan.
+    }
+  }
+
+  /// Menyimpan sesi tidur pending (jam mulai, jam bangun jadwal, batas alarm)
+  /// ke penyimpanan native agar tetap tersedia saat aplikasi mati.
+  Future<void> savePendingSleep({
+    required int startTimeMs,
+    required String bedtime,
+    required String waketime,
+    required int wakeTargetMs,
+    int? wakeLimitMs,
+    String? scheduleId,
+  }) async {
+    try {
+      await _channel.invokeMethod<void>('savePendingSleep', {
+        'startTimeMs': startTimeMs,
+        'bedtime': bedtime,
+        'waketime': waketime,
+        'wakeTargetMs': wakeTargetMs,
+        'wakeLimitMs': wakeLimitMs ?? 0,
+        'scheduleId': scheduleId,
+      });
+    } on MissingPluginException {
+      // Non-Android memakai penyimpanan cache Flutter.
+    } on PlatformException {
+      // Abaikan; cache Flutter tetap menjadi cadangan.
+    }
+  }
+
+  /// Memeriksa apakah layar HP masih terkunci (keyguard aktif).
+  Future<bool> isDeviceLocked() async {
+    try {
+      final locked = await _channel.invokeMethod<bool>('isDeviceLocked');
+      return locked ?? false;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
+  /// Menghapus sesi tidur pending di penyimpanan native.
+  Future<void> clearPendingSleep() async {
+    try {
+      await _channel.invokeMethod<void>('clearPendingSleep');
+    } on MissingPluginException {
+      // Non-Android tidak menyimpan sesi pending native.
+    } on PlatformException {
+      // Abaikan.
+    }
+  }
+
+  /// Mengambil snapshot sesi tidur pending native untuk pemulihan cold start.
+  Future<Map<String, dynamic>?> getPendingSleepSnapshot() async {
+    try {
+      final raw = await _channel.invokeMethod<dynamic>(
+        'getPendingSleepSnapshot',
+      );
+      final map = _normalizeMap(raw);
+      return map.isEmpty ? null : map;
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return null;
     }
   }
 

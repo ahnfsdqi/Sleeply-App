@@ -13,15 +13,28 @@ class WakeAlarmBanner extends StatelessWidget {
     required this.record,
     required this.snoozeMinutes,
     required this.repeatLabel,
+    required this.showAlarmControls,
     required this.onDismiss,
     required this.onSnooze,
+    required this.onCloseSummary,
   });
 
   final SleepRecord? record;
   final int snoozeMinutes;
   final String repeatLabel;
+  final bool showAlarmControls;
   final Future<void> Function() onDismiss;
   final Future<void> Function() onSnooze;
+  final Future<void> Function() onCloseSummary;
+
+  String get _message {
+    final rec = record;
+    if (rec != null) {
+      return 'Selamat Pagi! Durasi tidurmu tercatat '
+          '${rec.durationLabel} (${rec.bedtime} - ${rec.waketime})';
+    }
+    return 'Selamat Pagi! Alarm Bangun Tiba';
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -79,21 +92,21 @@ class WakeAlarmBanner extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(height: 14),
-                      const Text(
-                        'Selamat Pagi! Alarm Bangun Tiba',
+                      Text(
+                        _message,
                         textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontSize: 20,
-                          height: 1.2,
+                        style: const TextStyle(
+                          fontSize: 19,
+                          height: 1.25,
                           fontWeight: FontWeight.w800,
                           color: Colors.white,
                         ),
                       ),
                       const SizedBox(height: 8),
                       Text(
-                        record != null
-                            ? 'Durasi tidur ${record!.durationLabel} telah tercatat di Riwayat & Laporan Harian.'
-                            : 'Sesi tidur selesai. Musik tidur dihentikan dan alarm bangun berbunyi.',
+                        showAlarmControls
+                            ? 'Tidur nyenyakmu sudah tercatat di Riwayat & Laporan Harian.'
+                            : 'Catatan tidur sudah tersimpan di Riwayat & Laporan Harian.',
                         textAlign: TextAlign.center,
                         style: TextStyle(
                           fontSize: 12.5,
@@ -101,41 +114,56 @@ class WakeAlarmBanner extends StatelessWidget {
                           color: Colors.white.withValues(alpha: 0.78),
                         ),
                       ),
-                      const SizedBox(height: 6),
-                      Text(
-                        'Alarm diulang $repeatLabel • Tunda $snoozeMinutes menit',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                          color: SleeplyColors.accentYellow.withValues(
-                            alpha: 0.9,
+                      if (showAlarmControls) ...[
+                        const SizedBox(height: 6),
+                        Text(
+                          'Alarm diulang $repeatLabel • Tunda $snoozeMinutes menit',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: SleeplyColors.accentYellow.withValues(
+                              alpha: 0.9,
+                            ),
                           ),
                         ),
-                      ),
-                      const SizedBox(height: 18),
-                      SleeplyPillButton(
-                        label: 'Matikan Alarm',
-                        icon: LucideIcons.bellOff,
-                        backgroundColor: SleeplyColors.accentYellow,
-                        foregroundColor: SleeplyColors.ink,
-                        withHardShadow: true,
-                        minHeight: 50,
-                        onPressed: () {
-                          onDismiss();
-                        },
-                      ),
-                      const SizedBox(height: 10),
-                      SleeplyPillButton(
-                        label: 'Tunda $snoozeMinutes Menit',
-                        icon: LucideIcons.timer,
-                        backgroundColor: Colors.white.withValues(alpha: 0.12),
-                        foregroundColor: Colors.white,
-                        minHeight: 44,
-                        onPressed: () {
-                          onSnooze();
-                        },
-                      ),
+                        const SizedBox(height: 18),
+                        SleeplyPillButton(
+                          label: 'Matikan Alarm',
+                          icon: LucideIcons.bellOff,
+                          backgroundColor: SleeplyColors.accentYellow,
+                          foregroundColor: SleeplyColors.ink,
+                          withHardShadow: true,
+                          minHeight: 50,
+                          onPressed: () {
+                            onDismiss();
+                          },
+                        ),
+                        const SizedBox(height: 10),
+                        SleeplyPillButton(
+                          label: 'Tunda $snoozeMinutes Menit',
+                          icon: LucideIcons.timer,
+                          backgroundColor: Colors.white.withValues(alpha: 0.12),
+                          foregroundColor: Colors.white,
+                          minHeight: 44,
+                          onPressed: () {
+                            onSnooze();
+                          },
+                        ),
+                      ] else ...[
+                        const SizedBox(height: 18),
+                        SleeplyPillButton(
+                          label: 'Tutup',
+                          icon: LucideIcons.check,
+                          backgroundColor: SleeplyColors.accentYellow,
+                          foregroundColor: SleeplyColors.ink,
+                          withHardShadow: true,
+                          minHeight: 50,
+                          onPressed: () {
+                            onCloseSummary();
+                          },
+                        ),
+                      ],
                     ],
                   ),
                 ),

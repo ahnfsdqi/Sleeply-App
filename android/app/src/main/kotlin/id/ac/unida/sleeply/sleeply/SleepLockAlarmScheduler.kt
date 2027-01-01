@@ -20,6 +20,9 @@ object SleepLockAlarmScheduler {
     const val ACTION_WAKE_ALARM =
         "id.ac.unida.sleeply.sleeply.action.WAKE_ALARM"
     const val ROUTE_WAKE_ALARM = "wake_alarm"
+    const val ROUTE_WAKE_SUMMARY = "wake_summary"
+    const val ACTION_SHOW_WAKE_SUMMARY =
+        "id.ac.unida.sleeply.sleeply.action.SHOW_WAKE_SUMMARY"
     const val EXTRA_SCHEDULE_ID = "schedule_id"
     const val EXTRA_SCHEDULE_TITLE = "schedule_title"
     const val EXTRA_OPEN_SLEEP_LOCK = "open_sleep_lock"
@@ -340,6 +343,18 @@ object SleepLockAlarmScheduler {
             putExtra(SleepLockGuardService.EXTRA_ROUTE, ROUTE_WAKE_ALARM)
             putExtra(EXTRA_SCHEDULE_ID, scheduleId)
             putExtra(EXTRA_SCHEDULE_TITLE, scheduleTitle)
+        }
+    }
+
+    fun createWakeSummaryActivityIntent(context: Context): Intent {
+        return Intent(context, MainActivity::class.java).apply {
+            action = ACTION_SHOW_WAKE_SUMMARY
+            addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP
+            )
+            putExtra(SleepLockGuardService.EXTRA_ROUTE, ROUTE_WAKE_SUMMARY)
         }
     }
 

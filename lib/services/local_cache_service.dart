@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../models/active_sleep_session.dart';
 import '../models/app_settings.dart';
 import '../models/itunes_track.dart';
+import '../models/pending_sleep_session.dart';
 import '../models/sleep_notification_log.dart';
 import '../models/sleep_record.dart';
 import '../models/sleep_schedule.dart';
@@ -25,6 +26,7 @@ class LocalCacheService {
   static const _kSettings = 'sleeply_settings_v1';
   static const _kItunesCatalog = 'sleeply_itunes_catalog_v1';
   static const _kActiveSession = 'sleeply_active_sleep_session_v1';
+  static const _kPendingSleep = 'sleeply_pending_sleep_start_time_v1';
   static const _kNotificationLogs = 'sleeply_notification_logs_v1';
 
   static Future<LocalCacheService> create() async {
@@ -320,6 +322,30 @@ class LocalCacheService {
       await _prefs.remove(_kActiveSession);
     } else {
       await _prefs.setString(_kActiveSession, jsonEncode(session.toJson()));
+    }
+  }
+
+  // ============================================================
+  // PENDING SLEEP SESSION (menunggu user membuka HP)
+  // ============================================================
+
+  PendingSleepSession? getPendingSleep() {
+    final raw = _prefs.getString(_kPendingSleep);
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      return PendingSleepSession.fromJson(
+        jsonDecode(raw) as Map<String, dynamic>,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> savePendingSleep(PendingSleepSession? pending) async {
+    if (pending == null) {
+      await _prefs.remove(_kPendingSleep);
+    } else {
+      await _prefs.setString(_kPendingSleep, jsonEncode(pending.toJson()));
     }
   }
 
