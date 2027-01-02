@@ -106,7 +106,7 @@ void main() {
   });
 
   testWidgets(
-    'WakeAlarmScreen tampil layar penuh dengan label Alarm, jam, tanggal, dan tombol Matikan Alarm tanpa Tunda',
+    'WakeAlarmScreen tampil layar penuh dengan label Alarm, jam, tanggal, dan geseran Slide to Unlock tanpa Tunda',
     (tester) async {
       tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1.0;
@@ -178,7 +178,8 @@ void main() {
 
       expect(tester.takeException(), isNull);
       expect(find.text('Alarm'), findsOneWidget);
-      expect(find.text('Matikan Alarm'), findsOneWidget);
+      expect(find.text('Slide to Unlock'), findsOneWidget);
+      expect(find.text('Matikan Alarm'), findsNothing);
       expect(find.textContaining(RegExp(r'^[A-Z][a-z]{2}, \d{1,2} [A-Z][a-z]{2}$')),
           findsOneWidget);
       // Tidak ada lagi tombol/teks tunda maupun batas pengulangan.
@@ -186,9 +187,27 @@ void main() {
       expect(find.textContaining('Ulang'), findsNothing);
       expect(dismissed, isFalse);
 
-      // Tombol Matikan Alarm menghentikan suara alarm, menyimpan riwayat
-      // tidur, dan kembali ke Dashboard.
-      await tester.tap(find.text('Matikan Alarm'));
+      final track = find.byKey(const ValueKey('wake_alarm_slide_track'));
+      final thumb = find.byKey(const ValueKey('wake_alarm_slide_thumb'));
+      final trackWidth = tester.getSize(track).width;
+      final initialThumbLeft = tester.getTopLeft(thumb).dx;
+
+      // Geser sebagian (< 85%): alarm tetap berbunyi dan tombol kembali ke
+      // posisi awal tanpa menutup layar alarm.
+      await tester.drag(thumb, Offset(trackWidth * 0.4, 0));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(dismissed, isFalse);
+      expect(sessionProvider.isWakeAlarmOpen, isTrue);
+      expect(audio.isPlaying('alarm-1', 'wake-alarm'), isTrue);
+      expect(
+        tester.getTopLeft(thumb).dx,
+        moreOrLessEquals(initialThumbLeft, epsilon: 0.5),
+      );
+
+      // Geser melewati 85% lintasan: alarm berhenti, riwayat tidur tersimpan,
+      // dan pengguna kembali ke Dashboard.
+      await tester.drag(thumb, Offset(trackWidth, 0));
       await tester.pump();
       for (var i = 0; i < 40 && !dismissed; i++) {
         await tester.runAsync(() async {

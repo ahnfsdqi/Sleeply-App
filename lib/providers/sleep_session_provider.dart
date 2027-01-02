@@ -212,8 +212,8 @@ class SleepSessionProvider extends ChangeNotifier {
   }
 
   /// Dipanggil WakeAlarmScreen saat terbuka/resume untuk memastikan nada
-  /// alarm tetap berbunyi terus-menerus sampai pengguna menekan
-  /// "Matikan Alarm".
+  /// alarm tetap berbunyi terus-menerus sampai pengguna menyelesaikan
+  /// geseran "Slide to Unlock".
   Future<void> ensureWakeAlarmRinging({
     required AppSettings settings,
     required SleepSchedule? activeSchedule,
@@ -557,8 +557,8 @@ class SleepSessionProvider extends ChangeNotifier {
   ///
   /// Urutan: lepas penguncian (Sleep Lock native, kiosk lock, alarm native),
   /// pindahkan sesi menjadi `pending_sleep_start_time` (BELUM dicatat selesai),
-  /// lalu bunyikan alarm bangun yang berulang sampai pengguna menekan
-  /// "Matikan Alarm" di WakeAlarmScreen.
+  /// lalu bunyikan alarm bangun yang berulang sampai pengguna menyelesaikan
+  /// geseran "Slide to Unlock" di WakeAlarmScreen.
   Future<SleepRecord?> handleWakeTimeArrived({
     required AppSettings settings,
     required SleepSchedule? activeSchedule,
@@ -652,7 +652,7 @@ class SleepSessionProvider extends ChangeNotifier {
     }
 
     // Wajib tampilkan WakeAlarmScreen dan bunyikan alarm berulang sampai
-    // pengguna menekan "Matikan Alarm".
+    // pengguna menyelesaikan geseran "Slide to Unlock".
     await _activateWakeAlarm(settings, activeSchedule);
     return null;
   }
@@ -677,7 +677,7 @@ class SleepSessionProvider extends ChangeNotifier {
   /// Dipanggil saat pengguna benar-benar membuka HP (ACTION_USER_PRESENT)
   /// atau membuka kembali aplikasi setelah waktu bangun. Menutup sesi tidur
   /// dengan waktu selesai [presentAt]. Bila alarm bangun sedang berbunyi,
-  /// alarm tetap berbunyi sampai pengguna menekan "Matikan Alarm".
+  /// alarm tetap berbunyi sampai pengguna menyelesaikan "Slide to Unlock".
   Future<SleepRecord?> finalizePendingSleepOnUserPresent({
     required AppSettings settings,
     required SleepSchedule? activeSchedule,
@@ -720,7 +720,7 @@ class SleepSessionProvider extends ChangeNotifier {
           notifyListeners();
         } else {
           // Alarm belum dimatikan: pastikan WakeAlarmScreen + nada alarm
-          // berulang tetap tampil sampai "Matikan Alarm" ditekan.
+          // berulang tetap tampil sampai "Slide to Unlock" diselesaikan.
           await _activateWakeAlarm(settings, activeSchedule);
         }
       }
@@ -754,7 +754,7 @@ class SleepSessionProvider extends ChangeNotifier {
     );
 
     // Alarm bangun wajib terbuka dan berbunyi berulang sampai pengguna
-    // menekan "Matikan Alarm" di WakeAlarmScreen.
+    // menyelesaikan "Slide to Unlock" di WakeAlarmScreen.
     await _activateWakeAlarm(settings, activeSchedule);
     return record;
   }

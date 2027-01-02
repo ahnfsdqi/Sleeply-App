@@ -32,6 +32,9 @@ class AuthService {
         await _cache.saveUser(profile);
         return profile;
       }
+      // Firebase aktif tetapi tidak ada sesi Firebase valid: jangan pulihkan
+      // profil lama dari cache agar pengguna kembali ke Login/Register.
+      return null;
     }
     return _cache.getUser();
   }

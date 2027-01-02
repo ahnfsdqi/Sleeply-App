@@ -14,8 +14,8 @@ import '../utils/date_formatters.dart';
 import '../widgets/sleeply_toast.dart';
 
 /// Layar alarm bangun penuh gaya alarm Android: latar hitam dengan gradasi
-/// ungu gelap di bagian atas, jam saat ini, tanggal lokal, dan tombol
-/// "Matikan Alarm" untuk menghentikan suara sekaligus mencatat sesi tidur.
+/// ungu gelap di bagian atas, jam saat ini, tanggal lokal, dan geseran
+/// "Slide to Unlock" untuk menghentikan suara sekaligus mencatat sesi tidur.
 class WakeAlarmScreen extends StatefulWidget {
   const WakeAlarmScreen({
     super.key,
@@ -42,7 +42,7 @@ class _WakeAlarmScreenState extends State<WakeAlarmScreen> {
       setState(() => _now = DateTime.now());
     });
     // Pastikan nada alarm berbunyi terus-menerus (LoopMode.one) segera
-    // setelah layar alarm tampil, sampai "Matikan Alarm" ditekan.
+    // setelah layar alarm tampil, sampai "Slide to Unlock" diselesaikan.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       context.read<SleepSessionProvider>().ensureWakeAlarmRinging(
@@ -158,74 +158,11 @@ class _WakeAlarmScreenState extends State<WakeAlarmScreen> {
                           ),
                         ],
                       ),
-                      Semantics(
-                        button: true,
-                        label: 'Matikan Alarm',
-                        child: GestureDetector(
-                          onTap: _dismissing ? null : _dismissAlarm,
-                          behavior: HitTestBehavior.opaque,
-                          child: Container(
-                            width: 212,
-                            height: 212,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: const Color(0xFF0D0D14),
-                              border: Border.all(
-                                color: const Color(0xFF262636),
-                                width: 2,
-                              ),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: SleeplyColors.accentPurple
-                                      .withValues(alpha: 0.28),
-                                  blurRadius: 44,
-                                  spreadRadius: 2,
-                                ),
-                              ],
-                            ),
-                            alignment: Alignment.center,
-                            child: Container(
-                              width: 168,
-                              height: 168,
-                              alignment: Alignment.center,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 16,
-                              ),
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                gradient: const LinearGradient(
-                                  begin: Alignment.topCenter,
-                                  end: Alignment.bottomCenter,
-                                  colors: [
-                                    Color(0xFF8B7AEF),
-                                    Color(0xFF5B48C4),
-                                  ],
-                                ),
-                                border: Border.all(
-                                  color: Colors.white.withValues(alpha: 0.16),
-                                ),
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: SleeplyColors.accentPurple
-                                        .withValues(alpha: 0.45),
-                                    blurRadius: 26,
-                                  ),
-                                ],
-                              ),
-                              child: FittedBox(
-                                fit: BoxFit.scaleDown,
-                                child: Text(
-                                  'Matikan Alarm',
-                                  textAlign: TextAlign.center,
-                                  style: const TextStyle(
-                                    fontSize: 17,
-                                    fontWeight: FontWeight.w800,
-                                    color: Colors.white,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
+                      SizedBox(
+                        width: double.infinity,
+                        child: _SlideToUnlock(
+                          enabled: !_dismissing,
+                          onUnlocked: _dismissAlarm,
                         ),
                       ),
                     ],
@@ -236,6 +173,175 @@ class _WakeAlarmScreenState extends State<WakeAlarmScreen> {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Geseran "Slide to Unlock" berbentuk kapsul gelap dengan tombol lingkaran
+/// terang di sisi kiri. Alarm baru berhenti bila tombol digeser melewati
+/// ambang 85% lintasan; bila dilepas lebih awal, tombol kembali ke kiri.
+class _SlideToUnlock extends StatefulWidget {
+  const _SlideToUnlock({
+    required this.enabled,
+    required this.onUnlocked,
+  });
+
+  final bool enabled;
+  final VoidCallback onUnlocked;
+
+  @override
+  State<_SlideToUnlock> createState() => _SlideToUnlockState();
+}
+
+class _SlideToUnlockState extends State<_SlideToUnlock> {
+  static const double _trackHeight = 74;
+  static const double _thumbSize = 64;
+  static const double _trackPadding = 5;
+  static const double _unlockThreshold = 0.85;
+  static const Duration _returnDuration = Duration(milliseconds: 240);
+
+  double _offset = 0;
+  double _maxOffset = 0;
+  bool _dragging = false;
+
+  void _handleDragStart(DragStartDetails _) {
+    if (!widget.enabled) return;
+    setState(() => _dragging = true);
+  }
+
+  void _handleDragUpdate(DragUpdateDetails details) {
+    if (!widget.enabled || _maxOffset <= 0) return;
+    setState(() {
+      _offset = (_offset + details.delta.dx).clamp(0.0, _maxOffset);
+    });
+  }
+
+  void _handleDragEnd(DragEndDetails _) {
+    if (!widget.enabled) return;
+    final unlocked =
+        _maxOffset > 0 && _offset >= _maxOffset * _unlockThreshold;
+    if (unlocked) {
+      setState(() {
+        _dragging = false;
+        _offset = _maxOffset;
+      });
+      widget.onUnlocked();
+      return;
+    }
+    _returnToStart();
+  }
+
+  void _handleDragCancel() {
+    _returnToStart();
+  }
+
+  void _returnToStart() {
+    if (!mounted) return;
+    setState(() {
+      _dragging = false;
+      _offset = 0;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final maxOffset = (constraints.maxWidth -
+                _thumbSize -
+                _trackPadding * 2)
+            .clamp(0.0, double.infinity);
+        _maxOffset = maxOffset;
+        if (_offset > maxOffset) _offset = maxOffset;
+
+        return Semantics(
+          button: true,
+          label: 'Slide to Unlock',
+          child: GestureDetector(
+            key: const ValueKey('wake_alarm_slide_track'),
+            behavior: HitTestBehavior.opaque,
+            onHorizontalDragStart:
+                widget.enabled ? _handleDragStart : null,
+            onHorizontalDragUpdate:
+                widget.enabled ? _handleDragUpdate : null,
+            onHorizontalDragEnd: widget.enabled ? _handleDragEnd : null,
+            onHorizontalDragCancel:
+                widget.enabled ? _handleDragCancel : null,
+            child: Container(
+              width: double.infinity,
+              height: _trackHeight,
+              decoration: ShapeDecoration(
+                shape: const StadiumBorder(
+                  side: BorderSide(color: Color(0xFF262636), width: 2),
+                ),
+                color: const Color(0xFF0D0D14),
+                shadows: [
+                  BoxShadow(
+                    color: SleeplyColors.accentPurple.withValues(alpha: 0.24),
+                    blurRadius: 32,
+                    spreadRadius: 1,
+                  ),
+                ],
+              ),
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: _thumbSize + _trackPadding + 6,
+                    ),
+                    child: Text(
+                      'Slide to Unlock',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 15.5,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: 0.3,
+                        color: Colors.white.withValues(alpha: 0.62),
+                      ),
+                    ),
+                  ),
+                  AnimatedPositioned(
+                    duration: _dragging ? Duration.zero : _returnDuration,
+                    curve: Curves.easeOutCubic,
+                    left: _trackPadding + _offset,
+                    top: _trackPadding,
+                    width: _thumbSize,
+                    height: _thumbSize,
+                    child: Container(
+                      key: const ValueKey('wake_alarm_slide_thumb'),
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: const Color(0xFFF4F1FF),
+                        border: Border.all(
+                          color: Colors.white,
+                          width: 1.5,
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: SleeplyColors.accentPurple
+                                .withValues(alpha: 0.5),
+                            blurRadius: 20,
+                            spreadRadius: 1,
+                          ),
+                        ],
+                      ),
+                      alignment: Alignment.center,
+                      child: const Icon(
+                        Icons.chevron_right_rounded,
+                        size: 34,
+                        color: Color(0xFF3A2A86),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 }

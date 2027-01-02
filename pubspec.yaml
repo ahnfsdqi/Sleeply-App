@@ -44,10 +44,11 @@ flutter:
 
   assets:
     - .env
+    - assets/images/sleeply_logo.png
 
 flutter_launcher_icons:
   android: true
   ios: false
-  image_path: "assets/icon/sleeply_icon.png"
+  image_path: "assets/images/sleeply_logo.png"
   adaptive_icon_background: "#FFFFFF"
-  adaptive_icon_foreground: "assets/icon/sleeply_icon.png"
+  adaptive_icon_foreground: "assets/images/sleeply_logo.png"

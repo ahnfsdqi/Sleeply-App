@@ -269,7 +269,7 @@ class SleepAudioService extends ChangeNotifier {
   /// Memutar nada alarm bangun.
   ///
   /// Saat [loop] aktif, nada berbunyi terus-menerus tanpa batas sampai
-  /// pengguna menekan "Matikan Alarm" di [WakeAlarmScreen] (atau audio
+  /// pengguna menyelesaikan "Slide to Unlock" di [WakeAlarmScreen] (atau audio
   /// dihentikan eksplisit lewat [stopAll]).
   Future<void> playWakeAlarm(
     WakeAlarmTone tone, {
@@ -319,7 +319,7 @@ class SleepAudioService extends ChangeNotifier {
       } else {
         debugPrint(
           'SleepAudioService: alarm loop aktif, '
-          'berbunyi terus sampai pengguna menekan Matikan Alarm.',
+          'berbunyi terus sampai pengguna menyelesaikan Slide to Unlock.',
         );
       }
     } catch (e) {

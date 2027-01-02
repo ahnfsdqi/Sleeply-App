@@ -92,7 +92,7 @@ class _SleeplyAppState extends State<SleeplyApp>
     if (!mounted) return;
     if (_currentView == _RootView.wakeAlarm) {
       // WakeAlarmScreen wajib tetap tampil dan alarm terus berbunyi sampai
-      // pengguna menekan "Matikan Alarm".
+      // pengguna menyelesaikan geseran "Slide to Unlock".
       await context.read<SleepSessionProvider>().ensureWakeAlarmRinging(
         settings: context.read<SettingsProvider>().settings,
         activeSchedule: context.read<ScheduleProvider>().activeSchedule,

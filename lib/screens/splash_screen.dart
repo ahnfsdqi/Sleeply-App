@@ -10,7 +10,6 @@ import '../providers/sleep_session_provider.dart';
 import '../services/device_admin_service.dart';
 import '../theme/sleeply_decorations.dart';
 import '../theme/sleeply_theme.dart';
-import '../widgets/sleeply_mascot.dart';
 
 class SplashScreen extends StatefulWidget {
   const SplashScreen({
@@ -194,7 +193,12 @@ class _SplashScreenState extends State<SplashScreen> {
                       borderRadius: SleeplyDecorations.asymmetricFrameRadius,
                       shadowOffset: 2,
                     ),
-                    child: const SleeplyMascot(size: 96),
+                    child: Image.asset(
+                      'assets/images/sleeply_logo.png',
+                      width: 120,
+                      height: 120,
+                      fit: BoxFit.contain,
+                    ),
                   ),
                   const SizedBox(height: 20),
                   Text(
