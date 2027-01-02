@@ -315,7 +315,7 @@ class SleepSessionProvider extends ChangeNotifier {
     // Aktifkan penjaga layar kunci native. Jangan matikan/mengunci paksa
     // layar di sini: Sleep Lock menimpa layar aktif dengan SleepLockScreen.
     await _deviceAdminService.setSleepLockActive(true);
-    // Kunci ketat (startLockTask) selama sesi tidur berlangsung.
+    // Aktifkan penjaga Sleep Lock native (tanpa screen pinning sistem).
     await _deviceAdminService.enableKioskLock();
 
     // Jadwalkan alarm bangun native (setAlarmClock) tepat detik ke-00.

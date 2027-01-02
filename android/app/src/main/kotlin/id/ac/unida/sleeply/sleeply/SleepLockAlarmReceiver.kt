@@ -100,10 +100,9 @@ class SleepLockAlarmReceiver : BroadcastReceiver() {
                     SleepLockGuardService.promoteSessionToPending(context, now)
 
                 // 2) Akhiri status Sleep Lock native, hentikan penjaga layar,
-                //    lepaskan kiosk, dan hapus notifikasi Sleep Lock.
+                //    dan hapus notifikasi Sleep Lock.
                 SleepLockGuardService.persistActive(context, false)
                 SleepLockGuardService.stop(context)
-                MainActivity.stopKioskFromAnywhere()
                 SleepLockGuardService.clearSleepAlertNotification(context)
 
                 // Tanpa sesi aktif/pending (mis. alarm basi setelah sesi

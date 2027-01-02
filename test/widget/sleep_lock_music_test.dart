@@ -120,9 +120,10 @@ void main() {
       expect(tester.takeException(), isNull);
       final player = fakePlatform.lastPlayer;
       expect(player, isNotNull);
-      expect(find.text('Sekali Putar'), findsOneWidget);
+      expect(find.text('Sekali Putar'), findsNothing);
       expect(find.text('Selesai diputar (1x putar)'), findsNothing);
       expect(find.text('Berulang Otomatis (Loop)'), findsNothing);
+      expect(find.text('SLEEPLY LOCK'), findsNothing);
       expect(player!.loopMode, LoopModeMessage.off);
 
       // Lagu selesai 1x putar: status kartu berubah menjadi selesai.
@@ -139,7 +140,7 @@ void main() {
 
       expect(audio.isPlaying('itn-1', 'sleep-lock'), isFalse);
       expect(audio.isCompleted('itn-1', 'sleep-lock'), isTrue);
-      expect(find.text('Selesai diputar (1x putar)'), findsOneWidget);
+      expect(find.text('Selesai diputar (1x putar)'), findsNothing);
       expect(find.text('MUSIK TIDUR SELESAI'), findsOneWidget);
       expect(find.text('Sekali Putar'), findsNothing);
 

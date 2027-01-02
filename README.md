@@ -60,7 +60,7 @@ Aplikasi ini mengintegrasikan layanan cloud Firebase untuk autentikasi dan sinkr
 ### 4. Musik Relaksasi Jamendo API + Mode Bawaan Offline
 
 - Pencarian musik instrumental melalui **Jamendo API v3** dengan filter durasi 120–300 detik, metadata artis/genre, artwork, dan tautan sumber lagu.
-- Pemutaran streaming menggunakan `just_audio` dengan dukungan fade-in; musik tidur diputar **sekali saja tanpa loop** lalu berhenti bersih dan status kartu musik berubah menjadi **Selesai diputar (1x putar)**.
+- Pemutaran streaming menggunakan `just_audio` dengan dukungan fade-in; musik tidur diputar **sekali saja tanpa loop** lalu berhenti bersih.
 - **Lima lagu tidur offline bawaan** yang disintesis langsung di perangkat menggunakan `WavSynthesizer` (PCM WAV 22.050 Hz):
   - Hujan Malam Tenang
   - Ombak Laut Lembut

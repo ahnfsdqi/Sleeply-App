@@ -214,7 +214,8 @@ class DeviceAdminService {
     }
   }
 
-  /// Mengaktifkan mode kiosk Android (Activity.startLockTask) selama Sleep Lock.
+  /// Mengaktifkan penegakan penguncian Sleep Lock native (tanpa screen
+  /// pinning sistem agar dialog "App is pinned" tidak muncul).
   Future<bool> enableKioskLock() async {
     try {
       final result = await _channel.invokeMethod<bool>('enableKioskLock');
@@ -226,7 +227,7 @@ class DeviceAdminService {
     }
   }
 
-  /// Mematikan mode kiosk Android (Activity.stopLockTask). Dipanggil hanya
+  /// Mematikan penegakan penguncian Sleep Lock native. Dipanggil hanya
   /// setelah jawaban matematika benar atau saat alarm bangun tiba.
   Future<bool> disableKioskLock() async {
     try {

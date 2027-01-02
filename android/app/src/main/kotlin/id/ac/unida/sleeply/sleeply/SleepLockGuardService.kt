@@ -22,8 +22,8 @@ import org.json.JSONObject
 /**
  * Foreground service yang aktif hanya selama sesi Sleep Lock berjalan.
  * Tugasnya: mendengarkan ACTION_USER_PRESENT / ACTION_SCREEN_ON, memantau
- * layar setiap ~300ms, dan membawa kembali SleepLockScreen ke foreground saat
- * pengguna menekan Home/Recent Apps atau berpindah aplikasi.
+ * layar setiap ~150ms, dan membawa kembali SleepLockScreen ke foreground
+ * (< 250ms) saat pengguna menekan Home/Recent Apps atau berpindah aplikasi.
  */
 class SleepLockGuardService : Service() {
     private var lockEventReceiver: BroadcastReceiver? = null
@@ -163,8 +163,8 @@ class SleepLockGuardService : Service() {
         private const val FULLSCREEN_NOTIFICATION_ID = 8502
         private const val WAKE_NOTIFICATION_ID = 8503
         private const val REMINDER_NOTIFICATION_ID = 8504
-        private const val BRING_DEBOUNCE_MS = 350L
-        private const val MONITOR_INTERVAL_MS = 300L
+        private const val BRING_DEBOUNCE_MS = 100L
+        private const val MONITOR_INTERVAL_MS = 150L
 
         @Volatile
         private var lastBringAt = 0L

@@ -76,7 +76,6 @@ class _SleepLockScreenState extends State<SleepLockScreen>
     final audio = context.watch<SleepAudioService>();
 
     final track = schedProv.getActiveSleepTrack(settings);
-    final musicFinished = audio.isCompleted(track.id, 'sleep-lock');
 
     final waketime =
         sessionProv.activeSession?.waketime ??
@@ -132,20 +131,6 @@ class _SleepLockScreenState extends State<SleepLockScreen>
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        // HEADER
-                        Align(
-                          alignment: Alignment.centerLeft,
-                          child: Text(
-                            'SLEEPLY LOCK',
-                            style: TextStyle(
-                              fontSize: 10.5,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: 1.2,
-                              color: Colors.white.withValues(alpha: 0.45),
-                            ),
-                          ),
-                        ),
-
                         // CLOCK AND DATE
                         Column(
                           children: [
@@ -293,7 +278,10 @@ class _SleepLockScreenState extends State<SleepLockScreen>
                                           CrossAxisAlignment.start,
                                       children: [
                                         Text(
-                                          musicFinished
+                                          audio.isCompleted(
+                                            track.id,
+                                            'sleep-lock',
+                                          )
                                               ? 'MUSIK TIDUR SELESAI'
                                               : 'MUSIK TIDUR BERJALAN',
                                           style: TextStyle(
@@ -328,19 +316,6 @@ class _SleepLockScreenState extends State<SleepLockScreen>
                                             color: Colors.white.withValues(
                                               alpha: 0.65,
                                             ),
-                                          ),
-                                        ),
-                                        const SizedBox(height: 3),
-                                        Text(
-                                          musicFinished
-                                              ? 'Selesai diputar (1x putar)'
-                                              : 'Sekali Putar',
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(
-                                            fontSize: 10.5,
-                                            fontWeight: FontWeight.w700,
-                                            color: SleeplyColors.accentYellow,
                                           ),
                                         ),
                                       ],

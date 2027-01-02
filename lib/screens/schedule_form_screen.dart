@@ -47,11 +47,11 @@ class _ScheduleFormScreenState extends State<ScheduleFormScreen> {
     final settings = context.read<SettingsProvider>().settings;
 
     _labelCtrl = TextEditingController(text: edit?.label ?? '');
-    _bedtime = edit?.bedtime ?? '22:30';
-    _waketime = edit?.waketime ?? '05:30';
-    _selectedDays = edit != null
-        ? List<String>.from(edit.days)
-        : ['Sen', 'Sel', 'Rab', 'Kam', 'Jum'];
+    _bedtime = edit?.bedtime ?? '00:00';
+    _waketime = edit?.waketime ?? '00:00';
+    // Jadwal baru dimulai tanpa hari terpilih; pengguna wajib memilih
+    // minimal satu hari aktif sebelum menyimpan.
+    _selectedDays = edit != null ? List<String>.from(edit.days) : <String>[];
     _sleepMusicId = edit?.sleepMusicId ?? settings.defaultSleepMusicId;
     _wakeMusicId = edit?.wakeMusicId ?? settings.defaultWakeAlarmId;
   }
@@ -147,6 +147,53 @@ class _ScheduleFormScreenState extends State<ScheduleFormScreen> {
           : 'Jadwal tidur baru disimpan ke Cloud Firestore',
     );
     Navigator.of(context).pop();
+  }
+
+  Widget _buildDayPill(BuildContext context, String day) {
+    final selected = _selectedDays.contains(day);
+    return InkWell(
+      onTap: () {
+        setState(() {
+          if (selected) {
+            _selectedDays.remove(day);
+          } else {
+            _selectedDays.add(day);
+          }
+          _daysError = null;
+        });
+      },
+      borderRadius: BorderRadius.circular(999),
+      child: Container(
+        height: 38,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: selected
+              ? SleeplyColors.primary
+              : SleeplyDecorations.cardSurface(context),
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(
+            color: selected
+                ? SleeplyColors.ink
+                : SleeplyDecorations.borderColor(context).withValues(alpha: 0.35),
+            width: 1.5,
+          ),
+        ),
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            day,
+            maxLines: 1,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w800,
+              color: selected
+                  ? SleeplyColors.ink
+                  : SleeplyDecorations.mutedColor(context),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   @override
@@ -295,7 +342,7 @@ class _ScheduleFormScreenState extends State<ScheduleFormScreen> {
                                   ),
                                   SizedBox(width: 6),
                                   Text(
-                                    'Musik Tidur (Jamendo)',
+                                    'Musik Tidur',
                                     style: TextStyle(
                                       fontSize: 12,
                                       fontWeight: FontWeight.w800,
@@ -374,14 +421,6 @@ class _ScheduleFormScreenState extends State<ScheduleFormScreen> {
                                                   .bodySmall
                                                   ?.copyWith(fontSize: 12),
                                             ),
-                                            const Text(
-                                              'Ketuk untuk pilih & dengarkan lagu',
-                                              style: TextStyle(
-                                                fontSize: 10.5,
-                                                fontWeight: FontWeight.w700,
-                                                color: SleeplyColors.primary,
-                                              ),
-                                            ),
                                           ],
                                         ),
                                       ),
@@ -418,7 +457,7 @@ class _ScheduleFormScreenState extends State<ScheduleFormScreen> {
                                   ),
                                   SizedBox(width: 6),
                                   Text(
-                                    'Nada Alarm',
+                                    'Alarm Bangun',
                                     style: TextStyle(
                                       fontSize: 12,
                                       fontWeight: FontWeight.w800,
@@ -496,14 +535,6 @@ class _ScheduleFormScreenState extends State<ScheduleFormScreen> {
                                                   .bodySmall
                                                   ?.copyWith(fontSize: 11.5),
                                             ),
-                                            const Text(
-                                              'Ketuk untuk pilih & dengarkan nada alarm',
-                                              style: TextStyle(
-                                                fontSize: 10.5,
-                                                fontWeight: FontWeight.w700,
-                                                color: SleeplyColors.accentBlue,
-                                              ),
-                                            ),
                                           ],
                                         ),
                                       ),
@@ -545,60 +576,20 @@ class _ScheduleFormScreenState extends State<ScheduleFormScreen> {
                                     ?.copyWith(fontWeight: FontWeight.w700),
                               ),
                               const SizedBox(height: 10),
-                              Wrap(
-                                spacing: 8,
-                                runSpacing: 8,
-                                children: SleepSchedule.allDays.map((day) {
-                                  final selected = _selectedDays.contains(day);
-                                  return InkWell(
-                                    onTap: () {
-                                      setState(() {
-                                        if (selected) {
-                                          _selectedDays.remove(day);
-                                        } else {
-                                          _selectedDays.add(day);
-                                        }
-                                        _daysError = null;
-                                      });
-                                    },
-                                    borderRadius: BorderRadius.circular(999),
-                                    child: Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 14,
-                                        vertical: 9,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: selected
-                                            ? SleeplyColors.primary
-                                            : SleeplyDecorations.cardSurface(
-                                                context,
-                                              ),
-                                        borderRadius:
-                                            BorderRadius.circular(999),
-                                        border: Border.all(
-                                          color: selected
-                                              ? SleeplyColors.ink
-                                              : SleeplyDecorations.borderColor(
-                                                  context,
-                                                ).withValues(alpha: 0.35),
-                                          width: 1.5,
-                                        ),
-                                      ),
-                                      child: Text(
-                                        day,
-                                        style: TextStyle(
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.w800,
-                                          color: selected
-                                              ? SleeplyColors.ink
-                                              : SleeplyDecorations.mutedColor(
-                                                  context,
-                                                ),
-                                        ),
+                              Row(
+                                children: [
+                                  for (var i = 0;
+                                      i < SleepSchedule.allDays.length;
+                                      i++) ...[
+                                    if (i > 0) const SizedBox(width: 4),
+                                    Expanded(
+                                      child: _buildDayPill(
+                                        context,
+                                        SleepSchedule.allDays[i],
                                       ),
                                     ),
-                                  );
-                                }).toList(),
+                                  ],
+                                ],
                               ),
                               if (_daysError != null) ...[
                                 const SizedBox(height: 6),
