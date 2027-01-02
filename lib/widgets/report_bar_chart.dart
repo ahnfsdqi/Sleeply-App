@@ -200,9 +200,9 @@ class ReportBarChart extends StatelessWidget {
                 toY: rec.durationHours.clamp(0.0, maxY),
                 width: 24,
                 color: barColor,
-                borderRadius: const BorderRadius.vertical(
-                  top: Radius.circular(10),
-                ),
+                // Ujung batang siku (tanpa radius) dengan garis tepi hitam
+                // tegas bergaya neo-brutalism.
+                borderRadius: BorderRadius.zero,
                 borderSide: BorderSide(
                   color: selected ? SleeplyColors.accentYellow : border,
                   width: selected ? 2.5 : 1.5,

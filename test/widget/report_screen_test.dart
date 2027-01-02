@@ -63,15 +63,16 @@ void main() {
       expect(find.text('Total 7 Hari'), findsOneWidget);
       expect(find.text('Capai Target'), findsOneWidget);
 
-      // Enam nilai ringkasan kosong: terlamal, tersingkat, rata-rata, total,
-      // capai target, dan detail sesi terpilih.
-      expect(find.text('-'), findsNWidgets(6));
+      // Lima nilai ringkasan kosong: terlamal, tersingkat, rata-rata, total,
+      // dan capai target. Kartu detail di bawah grafik sudah dihapus.
+      expect(find.text('-'), findsNWidgets(5));
       expect(find.text('Belum ada data'), findsNWidgets(2));
       expect(find.text('Belum ada catatan tidur pada periode yang dipilih.'),
           findsOneWidget);
-      expect(find.text('Tidak ada data tidur pada periode ini'), findsOneWidget);
+      expect(find.text('Tidak ada data tidur pada periode ini'), findsNothing);
+      expect(find.text('Ketuk batang grafik untuk detail sesi tidur'),
+          findsNothing);
       expect(find.text('Target 8 Jam'), findsOneWidget);
-      expect(find.text('Belum ada data'), findsNWidgets(2));
     },
   );
 
@@ -85,7 +86,7 @@ void main() {
 
       await tester.pumpWidget(buildApp());
       await tester.pumpAndSettle();
-      expect(find.text('-'), findsNWidgets(6));
+      expect(find.text('-'), findsNWidgets(5));
 
       reportProvider.addLocalRecord(
         SleepRecord(
@@ -106,7 +107,7 @@ void main() {
       // Terlama, tersingkat, rata-rata, dan total = 7j 0m.
       expect(find.text('7j 0m'), findsNWidgets(4));
       expect(find.text('0 / 1 Hari'), findsOneWidget);
-      expect(find.text('--'), findsOneWidget);
+      expect(find.text('--'), findsNothing);
       expect(find.text('Belum ada data'), findsNothing);
       expect(find.text('Belum ada catatan tidur pada periode yang dipilih.'),
           findsNothing);
@@ -114,7 +115,7 @@ void main() {
   );
 
   testWidgets(
-    'Kartu detail multi-sesi menampilkan total dengan jumlah sesi dan rentang sesi utama',
+    'Laporan multi-sesi menampilkan grafik tanpa kartu detail di bawahnya',
     (tester) async {
       tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1.0;
@@ -173,12 +174,16 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(tester.takeException(), isNull);
-      expect(find.text('7j 41m (2 sesi)'), findsOneWidget);
+      expect(find.text('Ketuk batang grafik untuk detail sesi tidur'),
+          findsNothing);
+      expect(find.text('7j 41m (2 sesi)'), findsNothing);
       expect(
         find.text('Utama: 23:45 - 07:04 (7j 19m)'),
-        findsOneWidget,
+        findsNothing,
       );
       expect(find.text('19:40 - 07:04'), findsNothing);
+      // Ringkasan tetap menghitung kedua sesi sebagai satu total harian.
+      expect(find.text('0 / 1 Hari'), findsOneWidget);
     },
   );
 }

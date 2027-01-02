@@ -49,7 +49,7 @@ void main() {
   });
 
   testWidgets(
-    'Kartu musik SleepLockScreen memutar musik sekali (LoopMode.off) dan menandai selesai setelah 1x putar',
+    'Kartu musik SleepLockScreen tampil saat diputar (LoopMode.off) dan tersembunyi setelah 1x putar selesai',
     (tester) async {
       fakePlatform.reset();
       SharedPreferences.setMockInitialValues({});
@@ -125,8 +125,11 @@ void main() {
       expect(find.text('Berulang Otomatis (Loop)'), findsNothing);
       expect(find.text('SLEEPLY LOCK'), findsNothing);
       expect(player!.loopMode, LoopModeMessage.off);
+      await tester.pump();
+      // Selama musik berjalan, kartu musik tampil.
+      expect(find.text('MUSIK TIDUR BERJALAN'), findsOneWidget);
 
-      // Lagu selesai 1x putar: status kartu berubah menjadi selesai.
+      // Lagu selesai 1x putar: kartu musik disembunyikan otomatis.
       player.emitCompleted();
       for (var i = 0;
           i < 30 && !audio.isCompleted('itn-1', 'sleep-lock');
@@ -136,12 +139,14 @@ void main() {
           await Future<void>.delayed(const Duration(milliseconds: 20));
         });
       }
-      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump(const Duration(milliseconds: 100));
 
       expect(audio.isPlaying('itn-1', 'sleep-lock'), isFalse);
       expect(audio.isCompleted('itn-1', 'sleep-lock'), isTrue);
       expect(find.text('Selesai diputar (1x putar)'), findsNothing);
-      expect(find.text('MUSIK TIDUR SELESAI'), findsOneWidget);
+      expect(find.text('MUSIK TIDUR SELESAI'), findsNothing);
+      expect(find.text('MUSIK TIDUR BERJALAN'), findsNothing);
       expect(find.text('Sekali Putar'), findsNothing);
 
       // Lepas widget agar fade timer/audio ikut dibersihkan.

@@ -356,6 +356,20 @@ void main() {
         expect(player.loopMode, LoopModeMessage.one);
         expect(player.playCalls, 1);
         expect(player.volumeHistory, contains(1.0));
+
+        // Trigger ganda (timer Flutter + alarm native) tidak boleh menutup
+        // layar alarm atau menghentikan nada loop.
+        await provider.handleWakeTimeArrived(
+          settings: alarmSettings,
+          activeSchedule: schedule,
+          reachedAt: DateTime(2026, 1, 1, 5, 10),
+        );
+        await pumpEventQueue(times: 20);
+        expect(provider.isWakeAlarmOpen, isTrue);
+        expect(provider.pendingSleep, isNotNull);
+        expect(audioService.isPlaying('alarm-1', 'wake-alarm'), isTrue);
+        expect(fakePlatform.lastPlayer!.loopMode, LoopModeMessage.one);
+        expect(fakePlatform.lastPlayer!.playCalls, 1);
       },
     );
 

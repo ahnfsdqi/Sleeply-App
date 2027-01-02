@@ -38,6 +38,7 @@ class SleepSessionProvider extends ChangeNotifier {
   bool _wakeArrivalNotified = false;
   bool _wakeTimeHandled = false;
   bool _wakeAlarmDismissed = false;
+  bool _wakeToneStarting = false;
   SleepRecord? _lastWakeRecord;
 
   DateTime? _snooze60ResumeAt;
@@ -174,6 +175,51 @@ class SleepSessionProvider extends ChangeNotifier {
       context: 'wake-alarm',
       loop: true,
     );
+  }
+
+  /// Membuka WakeAlarmScreen dan memastikan nada alarm berbunyi berulang
+  /// (LoopMode.one) tanpa mengulang pemutaran bila sudah berjalan.
+  Future<void> _activateWakeAlarm(
+    AppSettings settings,
+    SleepSchedule? activeSchedule,
+  ) async {
+    if (_wakeAlarmDismissed) {
+      _isWakeAlarmOpen = false;
+      notifyListeners();
+      return;
+    }
+    final tone = WakeAlarmTone.byId(
+      activeSchedule?.wakeMusicId ?? settings.defaultWakeAlarmId,
+    );
+    final alreadyRinging =
+        _wakeToneStarting ||
+        _audioService.isPlaying(tone.id, 'wake-alarm') ||
+        _audioService.isLoading('wake-alarm');
+    if (!alreadyRinging) {
+      _wakeToneStarting = true;
+      // Hentikan musik tidur sebelum alarm bangun mulai berbunyi.
+      await _audioService.stopAll();
+    }
+    _isWakeAlarmOpen = true;
+    notifyListeners();
+    if (!alreadyRinging) {
+      try {
+        await _playWakeTone(settings, activeSchedule);
+      } finally {
+        _wakeToneStarting = false;
+      }
+    }
+  }
+
+  /// Dipanggil WakeAlarmScreen saat terbuka/resume untuk memastikan nada
+  /// alarm tetap berbunyi terus-menerus sampai pengguna menekan
+  /// "Matikan Alarm".
+  Future<void> ensureWakeAlarmRinging({
+    required AppSettings settings,
+    required SleepSchedule? activeSchedule,
+  }) async {
+    if (!_isWakeAlarmOpen || _wakeAlarmDismissed) return;
+    await _activateWakeAlarm(settings, activeSchedule);
   }
 
   void startTicker({
@@ -536,10 +582,11 @@ class SleepSessionProvider extends ChangeNotifier {
       }
     }
 
-    // Hindari pemrosesan ganda (mis. timer Flutter + alarm native).
+    // Hindari pemrosesan ganda (mis. timer Flutter + alarm native), tetapi
+    // pastikan layar alarm tetap terbuka dan nada berulang tetap berbunyi.
     if (_wakeTimeHandled && _pendingSleep != null) {
       _activeSession = null;
-      notifyListeners();
+      await _activateWakeAlarm(settings, activeSchedule);
       return null;
     }
 
@@ -594,20 +641,19 @@ class SleepSessionProvider extends ChangeNotifier {
       );
     }
     if (pending == null) {
-      notifyListeners();
+      // Bila sesi sudah sempat dicatat lewat ACTION_USER_PRESENT tetapi alarm
+      // belum dimatikan, WakeAlarmScreen tetap wajib ditampilkan.
+      if (_lastWakeRecord != null && !_wakeAlarmDismissed) {
+        await _activateWakeAlarm(settings, activeSchedule);
+      } else {
+        notifyListeners();
+      }
       return null;
     }
 
-    // Hentikan musik tidur sebelum alarm bangun berbunyi.
-    await _audioService.stopAll();
-    if (!_wakeAlarmDismissed) {
-      _isWakeAlarmOpen = true;
-      notifyListeners();
-      await _playWakeTone(settings, activeSchedule);
-    } else {
-      _isWakeAlarmOpen = false;
-      notifyListeners();
-    }
+    // Wajib tampilkan WakeAlarmScreen dan bunyikan alarm berulang sampai
+    // pengguna menekan "Matikan Alarm".
+    await _activateWakeAlarm(settings, activeSchedule);
     return null;
   }
 
@@ -671,8 +717,12 @@ class SleepSessionProvider extends ChangeNotifier {
         if (_wakeAlarmDismissed) {
           await _audioService.stopAll();
           _isWakeAlarmOpen = false;
+          notifyListeners();
+        } else {
+          // Alarm belum dimatikan: pastikan WakeAlarmScreen + nada alarm
+          // berulang tetap tampil sampai "Matikan Alarm" ditekan.
+          await _activateWakeAlarm(settings, activeSchedule);
         }
-        notifyListeners();
       }
       return existing;
     }
@@ -703,13 +753,9 @@ class SleepSessionProvider extends ChangeNotifier {
       finishedAt: end,
     );
 
-    // Alarm bangun yang sudah berbunyi tetap dibiarkan berbunyi sampai
-    // pengguna menekan "Matikan Alarm"; jangan memulai alarm baru di sini.
-    if (!(_isWakeAlarmOpen && !_wakeAlarmDismissed)) {
-      await _audioService.stopAll();
-      _isWakeAlarmOpen = false;
-    }
-    notifyListeners();
+    // Alarm bangun wajib terbuka dan berbunyi berulang sampai pengguna
+    // menekan "Matikan Alarm" di WakeAlarmScreen.
+    await _activateWakeAlarm(settings, activeSchedule);
     return record;
   }
 

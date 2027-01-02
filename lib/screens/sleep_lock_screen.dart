@@ -76,6 +76,10 @@ class _SleepLockScreenState extends State<SleepLockScreen>
     final audio = context.watch<SleepAudioService>();
 
     final track = schedProv.getActiveSleepTrack(settings);
+    // Kartu musik hanya tampil selama musik tidur benar-benar sedang
+    // diputar. Begitu lagu selesai (1x putar) atau berhenti, kartu
+    // disembunyikan otomatis agar layar kunci tetap bersih.
+    final isMusicPlaying = audio.isPlaying(track.id, 'sleep-lock');
 
     final waketime =
         sessionProv.activeSession?.waketime ??
@@ -239,90 +243,117 @@ class _SleepLockScreenState extends State<SleepLockScreen>
                               ),
                             ),
 
-                            const SizedBox(height: 14),
-
-                            // CURRENT SLEEP MUSIC
-                            Container(
-                              width: double.infinity,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 14,
-                                vertical: 10,
-                              ),
-                              decoration: BoxDecoration(
-                                color: Colors.white.withValues(alpha: 0.08),
-                                borderRadius: BorderRadius.circular(18),
-                                border: Border.all(
-                                  color: Colors.white.withValues(alpha: 0.14),
-                                ),
-                              ),
-                              child: Row(
-                                children: [
-                                  Container(
-                                    width: 36,
-                                    height: 36,
-                                    decoration: BoxDecoration(
-                                      color: SleeplyColors.primary,
-                                      shape: BoxShape.circle,
-                                      border: Border.all(color: Colors.white24),
-                                    ),
-                                    child: const Icon(
-                                      LucideIcons.music,
-                                      size: 16,
-                                      color: SleeplyColors.ink,
-                                    ),
+                            // CURRENT SLEEP MUSIC (hanya selama diputar)
+                            AnimatedSwitcher(
+                              duration: const Duration(milliseconds: 350),
+                              switchInCurve: Curves.easeOut,
+                              switchOutCurve: Curves.easeIn,
+                              transitionBuilder: (child, animation) =>
+                                  FadeTransition(
+                                    opacity: animation,
+                                    child: child,
                                   ),
-                                  const SizedBox(width: 12),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          audio.isCompleted(
-                                            track.id,
-                                            'sleep-lock',
-                                          )
-                                              ? 'MUSIK TIDUR SELESAI'
-                                              : 'MUSIK TIDUR BERJALAN',
-                                          style: TextStyle(
-                                            fontSize: 9.5,
-                                            fontWeight: FontWeight.w800,
-                                            letterSpacing: 0.8,
+                              child: isMusicPlaying
+                                  ? Padding(
+                                      key: const ValueKey(
+                                        'sleep-lock-music-card',
+                                      ),
+                                      padding: const EdgeInsets.only(top: 14),
+                                      child: Container(
+                                        width: double.infinity,
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 14,
+                                          vertical: 10,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: Colors.white.withValues(
+                                            alpha: 0.08,
+                                          ),
+                                          borderRadius: BorderRadius.circular(
+                                            18,
+                                          ),
+                                          border: Border.all(
                                             color: Colors.white.withValues(
-                                              alpha: 0.55,
+                                              alpha: 0.14,
                                             ),
                                           ),
                                         ),
-                                        Text(
-                                          track.title,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(
-                                            fontSize: 13,
-                                            fontWeight: FontWeight.w800,
-                                            color: Colors.white,
-                                          ),
-                                        ),
-                                        Text(
-                                          track.isOffline
-                                              ? 'Offline · Diputar lokal tanpa internet'
-                                              : audio.isOfflineFallback
-                                              ? '${track.title} - Mode Offline (Relaksasi Lokal)'
-                                              : '${track.artist} - Jamendo Music',
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(
-                                            fontSize: 11,
-                                            color: Colors.white.withValues(
-                                              alpha: 0.65,
+                                        child: Row(
+                                          children: [
+                                            Container(
+                                              width: 36,
+                                              height: 36,
+                                              decoration: BoxDecoration(
+                                                color: SleeplyColors.primary,
+                                                shape: BoxShape.circle,
+                                                border: Border.all(
+                                                  color: Colors.white24,
+                                                ),
+                                              ),
+                                              child: const Icon(
+                                                LucideIcons.music,
+                                                size: 16,
+                                                color: SleeplyColors.ink,
+                                              ),
                                             ),
-                                          ),
+                                            const SizedBox(width: 12),
+                                            Expanded(
+                                              child: Column(
+                                                crossAxisAlignment:
+                                                    CrossAxisAlignment.start,
+                                                children: [
+                                                  Text(
+                                                    'MUSIK TIDUR BERJALAN',
+                                                    style: TextStyle(
+                                                      fontSize: 9.5,
+                                                      fontWeight: FontWeight.w800,
+                                                      letterSpacing: 0.8,
+                                                      color: Colors.white
+                                                          .withValues(
+                                                            alpha: 0.55,
+                                                          ),
+                                                    ),
+                                                  ),
+                                                  Text(
+                                                    track.title,
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                    style: const TextStyle(
+                                                      fontSize: 13,
+                                                      fontWeight: FontWeight.w800,
+                                                      color: Colors.white,
+                                                    ),
+                                                  ),
+                                                  Text(
+                                                    track.isOffline
+                                                        ? 'Offline · Diputar lokal tanpa internet'
+                                                        : audio.isOfflineFallback
+                                                        ? '${track.title} - Mode Offline (Relaksasi Lokal)'
+                                                        : '${track.artist} - Jamendo Music',
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                    style: TextStyle(
+                                                      fontSize: 11,
+                                                      color: Colors.white
+                                                          .withValues(
+                                                            alpha: 0.65,
+                                                          ),
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                          ],
                                         ),
-                                      ],
+                                      ),
+                                    )
+                                  : const SizedBox.shrink(
+                                      key: ValueKey(
+                                        'sleep-lock-music-card-hidden',
+                                      ),
                                     ),
-                                  ),
-                                ],
-                              ),
                             ),
                           ],
                         ),

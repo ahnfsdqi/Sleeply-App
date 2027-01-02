@@ -7,6 +7,7 @@ import '../providers/auth_provider.dart';
 import '../providers/history_provider.dart';
 import '../providers/report_provider.dart';
 import '../providers/schedule_provider.dart';
+import '../providers/settings_provider.dart';
 import '../providers/sleep_session_provider.dart';
 import '../theme/sleeply_theme.dart';
 import '../utils/date_formatters.dart';
@@ -39,6 +40,15 @@ class _WakeAlarmScreenState extends State<WakeAlarmScreen> {
     _clockTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!mounted) return;
       setState(() => _now = DateTime.now());
+    });
+    // Pastikan nada alarm berbunyi terus-menerus (LoopMode.one) segera
+    // setelah layar alarm tampil, sampai "Matikan Alarm" ditekan.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      context.read<SleepSessionProvider>().ensureWakeAlarmRinging(
+        settings: context.read<SettingsProvider>().settings,
+        activeSchedule: context.read<ScheduleProvider>().activeSchedule,
+      );
     });
   }
 

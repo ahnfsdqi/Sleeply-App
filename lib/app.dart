@@ -20,7 +20,7 @@ import 'theme/sleeply_theme.dart';
 import 'widgets/modals/device_admin_modal.dart';
 import 'widgets/sleeply_toast.dart';
 
-enum _RootView { splash, onboarding, auth, main, sleepLock }
+enum _RootView { splash, onboarding, auth, main, sleepLock, wakeAlarm }
 
 class SleeplyApp extends StatefulWidget {
   const SleeplyApp({super.key});
@@ -34,7 +34,6 @@ class _SleeplyAppState extends State<SleeplyApp>
   _RootView _currentView = _RootView.splash;
   final GlobalKey<NavigatorState> _navKey = GlobalKey<NavigatorState>();
   bool _pendingNativeSleepLock = false;
-  bool _wakeScreenRequested = false;
   late final DeviceAdminService _deviceAdminService;
 
   @override
@@ -91,6 +90,15 @@ class _SleeplyAppState extends State<SleeplyApp>
   /// terkunci, tunggu ACTION_USER_PRESENT.
   Future<void> _handleAppResumed() async {
     if (!mounted) return;
+    if (_currentView == _RootView.wakeAlarm) {
+      // WakeAlarmScreen wajib tetap tampil dan alarm terus berbunyi sampai
+      // pengguna menekan "Matikan Alarm".
+      await context.read<SleepSessionProvider>().ensureWakeAlarmRinging(
+        settings: context.read<SettingsProvider>().settings,
+        activeSchedule: context.read<ScheduleProvider>().activeSchedule,
+      );
+      return;
+    }
     if (_currentView != _RootView.main) {
       return;
     }
@@ -278,10 +286,7 @@ class _SleeplyAppState extends State<SleeplyApp>
 
     // Langsung tampilkan WakeAlarmScreen penuh tanpa sempat menampilkan
     // Dashboard, sekaligus keluar dari SleepLockScreen.
-    setState(() {
-      _currentView = _RootView.main;
-      _wakeScreenRequested = true;
-    });
+    setState(() => _currentView = _RootView.wakeAlarm);
     await sessionProv.handleWakeTimeArrived(
       settings: settingsProv.settings,
       activeSchedule: schedProv.activeSchedule,
@@ -291,7 +296,11 @@ class _SleeplyAppState extends State<SleeplyApp>
       nativeInfo: nativeInfo,
     );
     if (!mounted) return;
-    setState(() => _wakeScreenRequested = false);
+    // Alarm basi tanpa sesi aktif/pending: jangan biarkan layar alarm kosong.
+    if (_currentView == _RootView.wakeAlarm &&
+        !sessionProv.isWakeAlarmOpen) {
+      setState(() => _currentView = _RootView.main);
+    }
   }
 
   Future<void> _triggerWakeAlarm() => _handleWakeTimeArrived();
@@ -316,7 +325,6 @@ class _SleeplyAppState extends State<SleeplyApp>
         ? DateTime.fromMillisecondsSinceEpoch(presentMs)
         : DateTime.now();
 
-    setState(() => _currentView = _RootView.main);
     await sessionProv.finalizePendingSleepOnUserPresent(
       settings: settingsProv.settings,
       activeSchedule: schedProv.activeSchedule,
@@ -326,14 +334,19 @@ class _SleeplyAppState extends State<SleeplyApp>
       presentAt: presentAt,
       nativeInfo: nativeInfo,
     );
+    if (!mounted) return;
+    // Jangan lewati WakeAlarmScreen: bila alarm belum dimatikan, tetap
+    // arahkan ke layar alarm penuh.
+    setState(() {
+      _currentView = sessionProv.isWakeAlarmOpen
+          ? _RootView.wakeAlarm
+          : _RootView.main;
+    });
   }
 
   void _handleWakeAlarmDismissed() {
     if (!mounted) return;
-    setState(() {
-      _currentView = _RootView.main;
-      _wakeScreenRequested = false;
-    });
+    setState(() => _currentView = _RootView.main);
   }
 
   @override
@@ -352,7 +365,7 @@ class _SleeplyAppState extends State<SleeplyApp>
   Widget _buildMainOrWakeAlarm() {
     return Consumer<SleepSessionProvider>(
       builder: (context, session, _) {
-        if (session.isWakeAlarmOpen || _wakeScreenRequested) {
+        if (session.isWakeAlarmOpen) {
           return WakeAlarmScreen(onDismissed: _handleWakeAlarmDismissed);
         }
         return MainShellScreen(
@@ -439,6 +452,8 @@ class _SleeplyAppState extends State<SleeplyApp>
           onExitToDashboard: () => _exitSleepLockSafely(),
           onResumeAfterSnooze: () => _openSleepLock(isAuto: true),
         );
+      case _RootView.wakeAlarm:
+        return WakeAlarmScreen(onDismissed: _handleWakeAlarmDismissed);
     }
   }
 

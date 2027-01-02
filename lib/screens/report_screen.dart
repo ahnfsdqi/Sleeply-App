@@ -29,10 +29,6 @@ class ReportScreen extends StatelessWidget {
     final hasData = summary.totalDays > 0 && records.isNotEmpty;
     final (totalLabel, chartTitle) = reportProv.periodMeta;
     final selectedIdx = reportProv.selectedBarIndex;
-    final selectedRecord =
-        (selectedIdx != null && selectedIdx >= 0 && selectedIdx < records.length)
-            ? records[selectedIdx]
-            : null;
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 108),
@@ -308,72 +304,6 @@ class ReportScreen extends StatelessWidget {
                   sleepGoal: goal,
                   selectedIndex: selectedIdx,
                   onSelectBar: reportProv.selectBar,
-                ),
-                const SizedBox(height: 12),
-                DashedBorderBox(
-                  borderRadius:
-                      selectedRecord?.isMultiSession == true ? 18 : 999,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 11,
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Expanded(
-                            child: Text(
-                              selectedRecord != null
-                                  ? (selectedRecord.isMultiSession
-                                      ? selectedRecord.dateLabel
-                                      : '${selectedRecord.dateLabel} (${selectedRecord.bedtime} - ${selectedRecord.waketime})')
-                                  : (records.isEmpty
-                                      ? 'Tidak ada data tidur pada periode ini'
-                                      : 'Ketuk batang grafik untuk detail sesi tidur'),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Text(
-                            selectedRecord != null
-                                ? selectedRecord.dailyDurationLabel
-                                : (hasData ? '--' : '-'),
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w800,
-                              color: selectedRecord != null
-                                  ? SleeplyColors.primary
-                                  : SleeplyDecorations.mutedColor(context),
-                              fontFeatures: const [
-                                FontFeature.tabularFigures(),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                      if (selectedRecord != null &&
-                          selectedRecord.isMultiSession) ...[
-                        const SizedBox(height: 4),
-                        Text(
-                          selectedRecord.primarySessionRangeLabel,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w700,
-                            color: SleeplyDecorations.mutedColor(context),
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
                 ),
               ],
             ),
