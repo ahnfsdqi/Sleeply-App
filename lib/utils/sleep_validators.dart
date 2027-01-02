@@ -248,7 +248,12 @@ List<SleepRecord> groupSleepRecordsByDate(Iterable<SleepRecord> records) {
 
     final date = DateTime.fromMillisecondsSinceEpoch(dateMs);
     final first = items.first;
-    final last = items.last;
+    // Rentang jam (mulai/selesai) mengikuti sesi tidur dengan durasi terlama
+    // (sesi utama), bukan gabungan sesi pertama dan sesi terakhir.
+    final mainSession = items.reduce(
+      (current, item) =>
+          item.durationHours > current.durationHours ? item : current,
+    );
     final totalHours = items.fold<double>(
       0.0,
       (sum, item) => sum + item.durationHours,
@@ -266,14 +271,17 @@ List<SleepRecord> groupSleepRecordsByDate(Iterable<SleepRecord> records) {
         timestamp: first.timestamp,
         dateLabel: DateFormatters.formatRecordDateLabel(date),
         shortDay: DateFormatters.shortWeekday(date),
-        bedtime: first.bedtime,
-        waketime: last.waketime,
+        bedtime: mainSession.bedtime,
+        waketime: mainSession.waketime,
         durationHours: double.parse(totalHours.toStringAsFixed(4)),
         durationLabel: DateFormatters.formatMinsToHM(
           (totalHours * 60).round(),
         ),
         cancelled: allCancelled,
         targetDurationHours: targetHours,
+        sessionCount: items.length,
+        mainDurationLabel:
+            DateFormatters.formatHoursAsHM(mainSession.durationHours),
       ),
     );
   }

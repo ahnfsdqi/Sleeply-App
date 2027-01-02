@@ -89,10 +89,16 @@ class ReportBarChart extends StatelessWidget {
             getTooltipColor: (_) => SleeplyColors.ink,
             tooltipPadding:
                 const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            maxContentWidth: 220,
+            fitInsideHorizontally: true,
+            fitInsideVertically: true,
             getTooltipItem: (group, groupIndex, rod, rodIndex) {
               final rec = records[group.x];
+              final durationLine = rec.isMultiSession
+                  ? rec.dailyDurationLabel
+                  : DateFormatters.formatBarDuration(rec.durationHours);
               return BarTooltipItem(
-                '${DateFormatters.formatBarDuration(rec.durationHours)}\n${rec.bedtime} - ${rec.waketime}',
+                '$durationLine\n${rec.primarySessionRangeLabel}',
                 const TextStyle(
                   color: Colors.white,
                   fontSize: 11,

@@ -112,4 +112,73 @@ void main() {
           findsNothing);
     },
   );
+
+  testWidgets(
+    'Kartu detail multi-sesi menampilkan total dengan jumlah sesi dan rentang sesi utama',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(buildApp());
+      await tester.pumpAndSettle();
+
+      SleepRecord session({
+        required String id,
+        required DateTime start,
+        required String bedtime,
+        required String waketime,
+        required int minutes,
+        required String durationLabel,
+      }) {
+        return SleepRecord(
+          id: id,
+          timestamp: start.millisecondsSinceEpoch,
+          dateLabel: 'Jum, 1 Jan 2027',
+          shortDay: 'Jum',
+          bedtime: bedtime,
+          waketime: waketime,
+          durationHours: minutes / 60.0,
+          durationLabel: durationLabel,
+        );
+      }
+
+      reportProvider.addLocalRecord(
+        session(
+          id: 'short',
+          start: DateTime(2027, 1, 1, 19, 40),
+          bedtime: '19:40',
+          waketime: '20:02',
+          minutes: 22,
+          durationLabel: '0j 22m',
+        ),
+      );
+      reportProvider.addLocalRecord(
+        session(
+          id: 'main',
+          start: DateTime(2027, 1, 1, 23, 45),
+          bedtime: '23:45',
+          waketime: '07:04',
+          minutes: 7 * 60 + 19,
+          durationLabel: '7j 19m',
+        ),
+      );
+      reportProvider.applyPeriod(
+        ReportPeriodPreset.all,
+        DateTime(2027, 1, 1),
+        DateTime(2027, 1, 1),
+      );
+      reportProvider.selectBar(0);
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(find.text('7j 41m (2 sesi)'), findsOneWidget);
+      expect(
+        find.text('Utama: 23:45 - 07:04 (7j 19m)'),
+        findsOneWidget,
+      );
+      expect(find.text('19:40 - 07:04'), findsNothing);
+    },
+  );
 }

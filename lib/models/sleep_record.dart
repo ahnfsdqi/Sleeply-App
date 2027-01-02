@@ -10,6 +10,8 @@ class SleepRecord {
     required this.durationLabel,
     this.cancelled = false,
     this.targetDurationHours,
+    this.sessionCount = 1,
+    this.mainDurationLabel,
   });
 
   final String id;
@@ -26,7 +28,32 @@ class SleepRecord {
   /// hari target setelah beberapa sesi pada tanggal yang sama digabung.
   final double? targetDurationHours;
 
+  /// Jumlah sesi tidur yang digabung pada hari ini (minimal 1). Untuk catatan
+  /// harian multi-sesi, [bedtime]/[waketime] mengikuti sesi tidur utama
+  /// (durasi terlama), sedangkan [durationHours]/[durationLabel] adalah total.
+  final int sessionCount;
+
+  /// Label durasi sesi tidur utama (durasi terlama) pada hari multi-sesi.
+  final String? mainDurationLabel;
+
   double get targetEligibleHours => targetDurationHours ?? durationHours;
+
+  bool get isMultiSession => sessionCount > 1;
+
+  /// Label total durasi harian; menyebut jumlah sesi saat lebih dari satu.
+  String get dailyDurationLabel =>
+      isMultiSession ? '$durationLabel ($sessionCount sesi)' : durationLabel;
+
+  /// Rentang jam tidur; untuk multi-sesi memakai sesi terlama beserta durasinya.
+  String get primarySessionRangeLabel {
+    final range = '$bedtime - $waketime';
+    if (!isMultiSession) return range;
+    final mainDuration = mainDurationLabel;
+    if (mainDuration == null || mainDuration.isEmpty) {
+      return 'Utama: $range';
+    }
+    return 'Utama: $range ($mainDuration)';
+  }
 
   Map<String, dynamic> toJson() {
     return {
@@ -41,6 +68,8 @@ class SleepRecord {
       'cancelled': cancelled,
       if (targetDurationHours != null)
         'targetDurationHours': targetDurationHours,
+      if (sessionCount > 1) 'sessionCount': sessionCount,
+      if (mainDurationLabel != null) 'mainDurationLabel': mainDurationLabel,
     };
   }
 
@@ -56,6 +85,8 @@ class SleepRecord {
       durationLabel: (json['durationLabel'] as String?) ?? '0 Jam 00 Mnt',
       cancelled: (json['cancelled'] as bool?) ?? false,
       targetDurationHours: (json['targetDurationHours'] as num?)?.toDouble(),
+      sessionCount: (json['sessionCount'] as num?)?.toInt() ?? 1,
+      mainDurationLabel: json['mainDurationLabel'] as String?,
     );
   }
 }

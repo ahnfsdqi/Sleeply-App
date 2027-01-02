@@ -315,43 +315,67 @@ class ReportScreen extends StatelessWidget {
                 ),
                 const SizedBox(height: 12),
                 DashedBorderBox(
-                  borderRadius: 999,
+                  borderRadius:
+                      selectedRecord?.isMultiSession == true ? 18 : 999,
                   padding: const EdgeInsets.symmetric(
                     horizontal: 14,
                     vertical: 11,
                   ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Expanded(
-                        child: Text(
-                          selectedRecord != null
-                              ? '${selectedRecord.dateLabel} (${selectedRecord.bedtime} - ${selectedRecord.waketime})'
-                              : (records.isEmpty
-                                  ? 'Tidak ada data tidur pada periode ini'
-                                  : 'Ketuk batang grafik untuk detail sesi tidur'),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Expanded(
+                            child: Text(
+                              selectedRecord != null
+                                  ? (selectedRecord.isMultiSession
+                                      ? selectedRecord.dateLabel
+                                      : '${selectedRecord.dateLabel} (${selectedRecord.bedtime} - ${selectedRecord.waketime})')
+                                  : (records.isEmpty
+                                      ? 'Tidak ada data tidur pada periode ini'
+                                      : 'Ketuk batang grafik untuk detail sesi tidur'),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            selectedRecord != null
+                                ? selectedRecord.dailyDurationLabel
+                                : (hasData ? '--' : '-'),
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w800,
+                              color: selectedRecord != null
+                                  ? SleeplyColors.primary
+                                  : SleeplyDecorations.mutedColor(context),
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (selectedRecord != null &&
+                          selectedRecord.isMultiSession) ...[
+                        const SizedBox(height: 4),
+                        Text(
+                          selectedRecord.primarySessionRangeLabel,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 12,
+                          style: TextStyle(
+                            fontSize: 11.5,
                             fontWeight: FontWeight.w700,
+                            color: SleeplyDecorations.mutedColor(context),
                           ),
                         ),
-                      ),
-                      const SizedBox(width: 8),
-                      Text(
-                        selectedRecord != null
-                            ? selectedRecord.durationLabel
-                            : (hasData ? '--' : '-'),
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w800,
-                          color: selectedRecord != null
-                              ? SleeplyColors.primary
-                              : SleeplyDecorations.mutedColor(context),
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                        ),
-                      ),
+                      ],
                     ],
                   ),
                 ),
