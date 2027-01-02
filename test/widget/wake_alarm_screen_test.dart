@@ -192,14 +192,35 @@ void main() {
       final trackWidth = tester.getSize(track).width;
       final initialThumbLeft = tester.getTopLeft(thumb).dx;
 
-      // Geser sebagian (< 85%): alarm tetap berbunyi dan tombol kembali ke
-      // posisi awal tanpa menutup layar alarm.
-      await tester.drag(thumb, Offset(trackWidth * 0.4, 0));
+      double slideLabelOpacity() {
+        return tester
+            .widget<Opacity>(
+              find
+                  .ancestor(
+                    of: find.text('Slide to Unlock'),
+                    matching: find.byType(Opacity),
+                  )
+                  .first,
+            )
+            .opacity;
+      }
+
+      expect(slideLabelOpacity(), 1.0);
+
+      // Geser sebagian (< 85%): teks "Slide to Unlock" memudar mengikuti
+      // tombol, alarm tetap berbunyi, lalu tombol & teks kembali ke posisi awal.
+      final partialGesture = await tester.startGesture(tester.getCenter(thumb));
+      await partialGesture.moveBy(Offset(trackWidth * 0.4, 0));
+      await tester.pump();
+      expect(slideLabelOpacity(), lessThan(1.0));
+      expect(slideLabelOpacity(), greaterThan(0.0));
+      await partialGesture.up();
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
       expect(dismissed, isFalse);
       expect(sessionProvider.isWakeAlarmOpen, isTrue);
       expect(audio.isPlaying('alarm-1', 'wake-alarm'), isTrue);
+      expect(slideLabelOpacity(), 1.0);
       expect(
         tester.getTopLeft(thumb).dx,
         moreOrLessEquals(initialThumbLeft, epsilon: 0.5),

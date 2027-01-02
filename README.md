@@ -54,7 +54,7 @@ Aplikasi ini mengintegrasikan layanan cloud Firebase untuk autentikasi dan sinkr
 - **Math Unlock** untuk keluar dari Sleep Lock secara terkontrol:
   - Kondisi lembur (< 60 menit): pilihan **Tunda 60 Menit** atau **Batalkan Sesi**.
   - Kondisi bangun lebih awal (≥ 60 menit): pilihan **Akhiri & Simpan Sesi Tidur** atau **Koreksi Jam Mulai** dengan pratinjau durasi real-time.
-- Alarm bangun layar penuh `WakeAlarmScreen`: nada alarm berbunyi sekali pada jam bangun target sampai tombol **Matikan Alarm** ditekan, lalu tidur dicatat dan pengguna kembali ke Dashboard.
+- Alarm bangun layar penuh `WakeAlarmScreen`: nada alarm berbunyi berulang (loop) otomatis pada jam bangun target sampai pengguna menyelesaikan geseran **Slide to Unlock**, lalu tidur dicatat dan pengguna kembali ke Dashboard.
 - Pemulihan sesi Sleep Lock aktif dari penyimpanan lokal setelah aplikasi ditutup paksa atau proses dihentikan sistem.
 
 ### 4. Musik Relaksasi Jamendo API + Mode Bawaan Offline
@@ -68,14 +68,13 @@ Aplikasi ini mengintegrasikan layanan cloud Firebase untuk autentikasi dan sinkr
   - Lo-fi Sleep Beats Offline
   - Nada Meditasi Hangat
 - Fallback otomatis ke musik offline apabila perangkat tidak memiliki koneksi internet, permintaan API gagal/timeout, atau streaming tidak dapat diputar.
-- **10 nada alarm bangun** yang dapat dipilih dan diputar berulang sampai pengguna menekan **Matikan Alarm**.
+- **10 nada alarm bangun** yang dapat dipilih dan diputar berulang sampai pengguna menyelesaikan geseran **Slide to Unlock**.
 
-### 5. Pelacakan, Laporan & Grafik Durasi Tidur Real-Time
+### 5. Pelacakan & Ringkasan Durasi Tidur Real-Time
 
 - **Dashboard** menampilkan jadwal tidur aktif, hitungan mundur sesi, ringkasan riwayat terbaru, dan ringkasan pencapaian target mingguan.
 - **Riwayat Tidur** menampilkan catatan sesi tidur dengan pagination Firestore (`limit(8)`), filter tampilan, serta cache lokal untuk akses offline.
-- **Laporan Tidur** menyediakan periode harian, mingguan, bulanan, tahunan, semua data, dan rentang kustom.
-- Grafik batang interaktif menggunakan `fl_chart`, lengkap dengan garis target durasi tidur dan detail sesi saat batang grafik diketuk.
+- Navigasi bawah memiliki 4 tab: **Dashboard**, **Jadwal Tidur**, **Riwayat Tidur**, dan **Pengaturan**.
 - Ringkasan statistik meliputi rata-rata durasi tidur, total durasi, dan capaian target harian.
 - Agregasi laporan per tanggal tidur efektif, termasuk penggabungan beberapa sesi pada tanggal yang sama dan guard clause untuk data kosong agar tidak menghasilkan `NaN` atau pembagian nol.
 
@@ -83,7 +82,7 @@ Aplikasi ini mengintegrasikan layanan cloud Firebase untuk autentikasi dan sinkr
 
 - Tema terang utama (tanpa opsi tema gelap) dengan palet warna serta tipografi **Plus Jakarta Sans** dan **DM Sans** melalui Google Fonts.
 - Maskot dan komponen UI kustom Sleeply, termasuk kartu bergaya *hard shadow*, tombol pill, navigasi mengambang, dan animasi transisi.
-- Pengaturan target tidur, notifikasi & alarm, izin sistem, profil pengguna, serta panduan penggunaan aplikasi.
+- Pengaturan notifikasi & alarm, izin sistem, profil pengguna, serta panduan penggunaan aplikasi.
 - Onboarding interaktif dan layar splash untuk memperkenalkan alur Sleeply kepada pengguna baru.
 
 ---
@@ -102,7 +101,7 @@ Aplikasi ini mengintegrasikan layanan cloud Firebase untuk autentikasi dan sinkr
 | **Audio & Media** | `just_audio`, `http`, `WavSynthesizer` (kustom) | Streaming musik Jamendo, fallback WAV offline, dan sintesis nada alarm |
 | **Notifikasi & Penjadwalan** | `flutter_local_notifications`, `timezone`, Android `AlarmManager` | Pengingat tidur, alarm bangun, dan pemicu Sleep Lock otomatis |
 | **Android Native** | Kotlin, MethodChannel, `AlarmManager`, Foreground Service, `DevicePolicyManager` | Sleep Lock guard, penguncian layar, overlay/full-screen intent, dan device admin |
-| **UI & Visualisasi** | `fl_chart`, `google_fonts`, `lucide_icons_flutter`, `intl` | Grafik laporan, tipografi, ikon, dan format tanggal/angka Indonesia |
+| **UI & Visualisasi** | `google_fonts`, `lucide_icons_flutter`, `intl` | Tipografi, ikon, dan format tanggal/angka Indonesia |
 | **Pendukung** | `image_picker`, `url_launcher` | Pemilihan foto profil dan pembukaan halaman sumber lagu |
 | **Testing & Kualitas** | `flutter_test`, `flutter_lints` | Pengujian unit/widget dan analisis statis kode |
 

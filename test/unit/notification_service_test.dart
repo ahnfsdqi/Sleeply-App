@@ -193,13 +193,21 @@ void main() {
     });
   });
 
-  group('syncSchedulesNotifications (Android)', () {
+  group('syncSchedulesNotifications (Android native, tanpa notifikasi ganda)', () {
     test(
-      'hanya alarm bangun yang dijadwalkan plugin; pengingat ditangani native (tanpa ganda)',
+      'pengingat & alarm bangun ditangani native sehingga plugin tidak menjadwalkan apa pun',
       () async {
         const settings = AppSettings(
           notifications: true,
           reminderMinutes: 15,
+        );
+        fakePlugin.pending.add(
+          const PendingNotificationRequest(
+            20015,
+            'lama',
+            'lama',
+            'sleeply.schedule.wake:sch-1:Sen',
+          ),
         );
 
         final ok = await service.syncSchedulesNotifications(
@@ -209,85 +217,13 @@ void main() {
 
         expect(ok, isTrue);
         expect(fakePlugin.initialized, isTrue);
-        expect(fakePlugin.zonedCalls, hasLength(2));
-
-        final senCall = fakePlugin.zonedCalls.firstWhere(
-          (call) => call.payload == 'sleeply.schedule.wake:sch-1:Sen',
-        );
-        final rabCall = fakePlugin.zonedCalls.firstWhere(
-          (call) => call.payload == 'sleeply.schedule.wake:sch-1:Rab',
-        );
-
-        for (final call in [senCall, rabCall]) {
-          expect(call.title, 'Alarm Bangun Sleeply: Jadwal Malam');
-          expect(
-            call.body,
-            'Waktunya bangun! Alarm dijadwalkan pukul 05:00.',
-          );
-          expect(call.channelId, 'sleeply_wake_alarm');
-          expect(call.importance, Importance.max);
-          expect(call.priority, Priority.high);
-          expect(call.category, AndroidNotificationCategory.alarm);
-          expect(call.playSound, isTrue);
-          expect(call.enableVibration, isTrue);
-          expect(call.matchDateTimeComponents, DateTimeComponents.dayOfWeekAndTime);
-          expect(call.scheduleMode, AndroidScheduleMode.exactAllowWhileIdle);
-          expect(call.scheduledDate.isAfter(tz.TZDateTime.now(jakarta)), isTrue);
-          expect(call.scheduledDate.hour, 5);
-          expect(call.scheduledDate.minute, 0);
-          expect(call.scheduledDate.second, 0);
-          expect(call.scheduledDate.millisecond, 0);
-        }
-
-        // Senin tidur -> alarm bangun Selasa; Rabu tidur -> alarm bangun Kamis.
-        expect(senCall.scheduledDate.weekday, DateTime.tuesday);
-        expect(rabCall.scheduledDate.weekday, DateTime.thursday);
-        expect(senCall.id, isNot(rabCall.id));
-        expect(senCall.id, greaterThanOrEqualTo(20000));
-
-        // Tidak ada notifikasi pengingat tidur dari Flutter di Android.
-        expect(
-          fakePlugin.zonedCalls.where(
-            (call) => call.payload?.startsWith('sleeply.schedule.bedtime:') ?? false,
-          ),
-          isEmpty,
-        );
+        // Tidak ada notifikasi alarm bangun/pengingat dari Flutter di Android
+        // karena native sudah menampilkan satu notifikasi full-screen intent.
+        expect(fakePlugin.zonedCalls, isEmpty);
+        // Jadwal lama milik Sleeply tetap dibersihkan.
+        expect(fakePlugin.cancelledIds, containsAll([1001, 1002, 20015]));
       },
     );
-
-    test('ID notifikasi stabil antar sinkronisasi dan hanya membatalkan milik Sleeply',
-        () async {
-      const settings = AppSettings(notifications: true);
-
-      await service.syncSchedulesNotifications(
-        schedules: const [schedule],
-        settings: settings,
-      );
-      final firstIds = fakePlugin.zonedCalls.map((call) => call.id).toList()..sort();
-      expect(firstIds, hasLength(2));
-
-      // Simulasikan notifikasi terjadwal sebelumnya yang harus dibersihkan.
-      fakePlugin.pending.addAll([
-        PendingNotificationRequest(
-          firstIds.first,
-          'lama',
-          'lama',
-          'sleeply.schedule.wake:sch-1:Sen',
-        ),
-      ]);
-      fakePlugin.cancelledIds.clear();
-      fakePlugin.zonedCalls.clear();
-
-      await service.syncSchedulesNotifications(
-        schedules: const [schedule],
-        settings: settings,
-      );
-
-      final secondIds = fakePlugin.zonedCalls.map((call) => call.id).toList()..sort();
-      expect(secondIds, firstIds);
-      expect(fakePlugin.cancelledIds, containsAll([1001, 1002, firstIds.first]));
-      expect(fakePlugin.cancelledIds, isNot(contains(firstIds.last)));
-    });
 
     test('notifikasi nonaktif: tidak menjadwalkan apa pun dan membersihkan jadwal lama',
         () async {
@@ -322,21 +258,6 @@ void main() {
       expect(ok, isFalse);
       expect(fakePlugin.requestNotificationsPermissionCalls, 1);
       expect(fakePlugin.zonedCalls, isEmpty);
-    });
-
-    test('izin alarm presisi belum aktif memakai mode inexact', () async {
-      fakePlugin.exactAlarmsAllowed = false;
-
-      final ok = await service.syncSchedulesNotifications(
-        schedules: const [schedule],
-        settings: const AppSettings(notifications: true),
-      );
-
-      expect(ok, isTrue);
-      expect(fakePlugin.zonedCalls, isNotEmpty);
-      for (final call in fakePlugin.zonedCalls) {
-        expect(call.scheduleMode, AndroidScheduleMode.inexactAllowWhileIdle);
-      }
     });
 
     test('jadwal nonaktif, jam tidak valid, dan hari tidak dikenal dilewati',

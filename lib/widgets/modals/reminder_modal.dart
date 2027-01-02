@@ -12,7 +12,7 @@ import '../sleeply_toast.dart';
 import '../wheel_duration_picker.dart';
 
 /// Bottom sheet neo-brutalism untuk mengatur jeda pengingat (1-60 menit)
-/// sebelum Sleep Lock dimulai. Struktur identik dengan [showSleepGoalModal].
+/// sebelum Sleep Lock dimulai.
 Future<void> showReminderModal(BuildContext context) async {
   final currentMinutes = context
       .read<SettingsProvider>()

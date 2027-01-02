@@ -158,6 +158,7 @@ class SleepLockGuardService : Service() {
             "id.ac.unida.sleeply.sleeply.action.START_LOCK_GUARD"
         private const val CHANNEL_ID = "sleeply_lock_guard"
         private const val ALERT_CHANNEL_ID = "sleeply_lock_guard_alert"
+        private const val WAKE_ALARM_CHANNEL_ID = "sleeply_wake_alarm_alert"
         const val BEDTIME_REMINDER_CHANNEL_ID = "sleeply_bedtime_reminder_v2"
         private const val NOTIFICATION_ID = 8501
         private const val FULLSCREEN_NOTIFICATION_ID = 8502
@@ -408,6 +409,9 @@ class SleepLockGuardService : Service() {
                 val manager =
                     context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
                 createNotificationChannels(context)
+                // Pastikan hanya ada satu notifikasi alarm bangun yang aktif
+                // (tidak menumpuk dengan notifikasi Sleep Lock sebelumnya).
+                manager.cancel(FULLSCREEN_NOTIFICATION_ID)
                 manager.notify(
                     WAKE_NOTIFICATION_ID,
                     buildWakeAlarmNotification(context, scheduleId, scheduleTitle)
@@ -714,9 +718,23 @@ class SleepLockGuardService : Service() {
                 setShowBadge(true)
                 lockscreenVisibility = Notification.VISIBILITY_PUBLIC
             }
+            val wakeAlarm = NotificationChannel(
+                WAKE_ALARM_CHANNEL_ID,
+                "Alarm Bangun Sleeply",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description =
+                    "Menampilkan layar alarm bangun penuh saat jadwal bangun tiba."
+                enableVibration(true)
+                vibrationPattern = longArrayOf(0, 500, 300, 500)
+                enableLights(true)
+                setShowBadge(true)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            }
             manager.createNotificationChannel(ongoing)
             manager.createNotificationChannel(alert)
             manager.createNotificationChannel(reminder)
+            manager.createNotificationChannel(wakeAlarm)
         }
 
         private fun buildSleepLockIntent(
@@ -789,6 +807,8 @@ class SleepLockGuardService : Service() {
                 .setContentIntent(pendingIntent)
                 .setAutoCancel(true)
                 .setCategory(Notification.CATEGORY_ALARM)
+                .setPriority(Notification.PRIORITY_MAX)
+                .setVisibility(Notification.VISIBILITY_PUBLIC)
                 .setFullScreenIntent(pendingIntent, true)
             return builder.build()
         }
@@ -810,7 +830,7 @@ class SleepLockGuardService : Service() {
                     0
                 }
             val pendingIntent = PendingIntent.getActivity(context, 101, intent, flags)
-            val builder = alertNotificationBuilder(context)
+            val builder = wakeAlarmNotificationBuilder(context)
             builder
                 .setSmallIcon(R.mipmap.ic_launcher)
                 .setContentTitle("Alarm Bangun Sleeply")
@@ -818,6 +838,8 @@ class SleepLockGuardService : Service() {
                 .setContentIntent(pendingIntent)
                 .setAutoCancel(true)
                 .setCategory(Notification.CATEGORY_ALARM)
+                .setPriority(Notification.PRIORITY_MAX)
+                .setVisibility(Notification.VISIBILITY_PUBLIC)
                 .setFullScreenIntent(pendingIntent, true)
             return builder.build()
         }
@@ -828,6 +850,18 @@ class SleepLockGuardService : Service() {
             } else {
                 @Suppress("DEPRECATION")
                 Notification.Builder(context)
+            }
+        }
+
+        private fun wakeAlarmNotificationBuilder(
+            context: Context
+        ): Notification.Builder {
+            return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                Notification.Builder(context, WAKE_ALARM_CHANNEL_ID)
+            } else {
+                @Suppress("DEPRECATION")
+                Notification.Builder(context)
+                    .setPriority(Notification.PRIORITY_MAX)
             }
         }
     }

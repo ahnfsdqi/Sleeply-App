@@ -231,12 +231,13 @@ class NotificationService {
 
       final now = tz.TZDateTime.now(tz.local);
       var scheduledCount = 0;
-      // Di Android, pengingat sebelum Sleep Lock dijadwalkan oleh
-      // AlarmManager.setAlarmClock native (SleepLockAlarmScheduler) agar
-      // tepat detik ke-00, memakai kanal IMPORTANCE_HIGH, dan ikut mencatat
-      // entri ke NotificationLogProvider. Flutter hanya menjadi fallback
-      // untuk platform lain agar notifikasi tidak muncul ganda.
-      final nativeHandlesReminder =
+      // Di Android, pengingat sebelum Sleep Lock dan alarm bangun (satu
+      // notifikasi fullScreenIntent prioritas tinggi) dijadwalkan oleh
+      // AlarmManager native (SleepLockAlarmScheduler + SleepLockGuardService)
+      // agar tepat detik ke-00, memakai kanal IMPORTANCE_HIGH, dan tidak
+      // menghasilkan notifikasi ganda. Flutter hanya menjadi fallback untuk
+      // platform lain.
+      final nativeHandlesScheduleAlarms =
           !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
       for (final schedule in activeSchedules) {
@@ -262,6 +263,8 @@ class NotificationService {
             now: now,
           );
 
+          if (nativeHandlesScheduleAlarms) continue;
+
           final dayIndex = weekday - DateTime.monday;
           final reminderId = _scheduleNotificationId(
             schedule.id,
@@ -269,25 +272,23 @@ class NotificationService {
             isWakeAlarm: false,
           );
 
-          if (!nativeHandlesReminder) {
-            await _plugin.zonedSchedule(
-              id: reminderId,
-              title: bedtimeReminderMessage(
-                reminderMinutes: settings.reminderMinutes,
-                bedtime: schedule.bedtime,
-              ),
-              body:
-                  'Jadwal ${schedule.label} dimulai pukul ${schedule.bedtime}. '
-                  'Siapkan diri untuk tidur.',
-              scheduledDate: targets.reminderTarget,
-              notificationDetails: _details(),
-              androidScheduleMode: scheduleMode,
-              matchDateTimeComponents: DateTimeComponents.dayOfWeekAndTime,
-              payload:
-                  '$_scheduledPayloadPrefix' 'bedtime:${schedule.id}:$dayLabel',
-            );
-            scheduledCount++;
-          }
+          await _plugin.zonedSchedule(
+            id: reminderId,
+            title: bedtimeReminderMessage(
+              reminderMinutes: settings.reminderMinutes,
+              bedtime: schedule.bedtime,
+            ),
+            body:
+                'Jadwal ${schedule.label} dimulai pukul ${schedule.bedtime}. '
+                'Siapkan diri untuk tidur.',
+            scheduledDate: targets.reminderTarget,
+            notificationDetails: _details(),
+            androidScheduleMode: scheduleMode,
+            matchDateTimeComponents: DateTimeComponents.dayOfWeekAndTime,
+            payload:
+                '$_scheduledPayloadPrefix' 'bedtime:${schedule.id}:$dayLabel',
+          );
+          scheduledCount++;
 
           final wakeId = _scheduleNotificationId(
             schedule.id,

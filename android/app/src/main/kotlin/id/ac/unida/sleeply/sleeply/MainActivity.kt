@@ -202,9 +202,9 @@ class MainActivity : FlutterActivity() {
             }
 
             // Layar alarm penuh mengambil alih layar (menyala + tampil di
-            // atas keyguard) sampai pengguna menekan "Matikan Alarm"; saat
-            // itu Flutter memanggil setSleepLockActive(false) yang
-            // membersihkan kembali flag layar ini.
+            // atas keyguard) sampai pengguna menyelesaikan geseran
+            // "Slide to Unlock"; saat itu Flutter memanggil
+            // setSleepLockActive(false) yang membersihkan kembali flag layar.
             applyLockScreenFlags(true)
 
             val trigger = HashMap<String, Any?>()
@@ -357,6 +357,10 @@ class MainActivity : FlutterActivity() {
                     }
                     "cancelWakeAlarm" -> {
                         SleepLockAlarmScheduler.cancelWakeAlarm(this)
+                        result.success(true)
+                    }
+                    "clearWakeAlarmNotification" -> {
+                        SleepLockGuardService.clearWakeAlertNotification(this)
                         result.success(true)
                     }
                     "consumeWakeAlarmTrigger" -> {

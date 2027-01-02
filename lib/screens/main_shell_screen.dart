@@ -15,7 +15,6 @@ import '../widgets/sleeply_mascot.dart';
 import 'dashboard_screen.dart';
 import 'history_screen.dart';
 import 'notification_history_screen.dart';
-import 'report_screen.dart';
 import 'schedule_list_screen.dart';
 import 'settings_screen.dart';
 
@@ -67,7 +66,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
                       child: Row(
                         children: [
                           GestureDetector(
-                            onTap: () => _switchTab(4),
+                            onTap: () => _switchTab(3),
                             child: Container(
                               width: 42,
                               height: 42,
@@ -190,7 +189,6 @@ class _MainShellScreenState extends State<MainShellScreen> {
                         ),
                         const ScheduleListScreen(),
                         const HistoryScreen(),
-                        const ReportScreen(),
                         SettingsScreen(
                           onReplayOnboarding: widget.onReplayOnboarding,
                           onLoggedOut: widget.onLoggedOut,

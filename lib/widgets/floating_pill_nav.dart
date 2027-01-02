@@ -17,7 +17,6 @@ class FloatingPillNav extends StatelessWidget {
     (LucideIcons.home, 'Dashboard'),
     (LucideIcons.layoutGrid, 'Jadwal Tidur'),
     (LucideIcons.history, 'Riwayat Tidur'),
-    (LucideIcons.barChart3, 'Laporan Tidur'),
     (LucideIcons.user, 'Pengaturan'),
   ];
 

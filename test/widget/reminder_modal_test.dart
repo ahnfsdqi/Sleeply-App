@@ -127,8 +127,9 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(tester.takeException(), isNull);
-      expect(find.text('Target Durasi Tidur'), findsOneWidget);
-      expect(find.text('8 Jam'), findsOneWidget);
+      expect(find.text('Target Durasi Tidur'), findsNothing);
+      expect(find.text('Izin Sleep Lock Device Admin'), findsOneWidget);
+      expect(find.text('Izin Sleep Lock (Overlay & Device Admin)'), findsNothing);
       expect(find.text('Notifikasi Pengingat'), findsOneWidget);
       expect(find.text('10 Mnt'), findsOneWidget);
 

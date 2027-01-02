@@ -769,6 +769,7 @@ class SleepSessionProvider extends ChangeNotifier {
     await _deviceAdminService.setSleepLockActive(false);
     await _deviceAdminService.disableKioskLock();
     await _deviceAdminService.cancelWakeAlarm();
+    await _deviceAdminService.clearWakeAlarmNotification();
 
     final existing = _lastWakeRecord;
     if (existing != null && _pendingSleep == null) {

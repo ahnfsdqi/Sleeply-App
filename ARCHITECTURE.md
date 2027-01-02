@@ -40,7 +40,6 @@ Aplikasi menggunakan pola **Layered Architecture + ChangeNotifier State Manageme
 | `shared_preferences` | Caching lokal data, preferensi tema/target, dan pemulihan sesi Sleep Lock (BB-07) |
 | `http` | Request REST API ke iTunes Search API |
 | `just_audio` | Pemutar audio preview iTunes, musik tidur sekali putar dengan fade-in, fallback relaksasi offline, dan nada alarm loop |
-| `fl_chart` | Grafik batang interaktif durasi tidur pada halaman Laporan Tidur |
 | `flutter_local_notifications` | Pengingat lokal sebelum tidur dan notifikasi alarm bangun |
 | `timezone` | Penjadwalan notifikasi lokal presisi berdasarkan zona waktu perangkat |
 | `google_fonts` | Tipografi `Plus Jakarta Sans` (Display) & `DM Sans` (Body) sesuai prototipe |
@@ -92,16 +91,13 @@ lib/
 │   ├── sleeply_card.dart         # RefCard & RefFrame (Blue/Purple) + Hard Shadow
 │   ├── sleeply_button.dart       # Pill buttons >= 44px tap target + focus/hover/active states
 │   ├── sleeply_mascot.dart       # CustomPainter maskot Sleeply dengan animasi kedip ringan
-│   ├── floating_pill_nav.dart    # Floating 5-tab bottom navigation bar (#FF7043 & #FFC815)
+│   ├── floating_pill_nav.dart    # Floating 4-tab bottom navigation bar (#FF7043 & #FFC815)
 │   ├── wheel_duration_picker.dart# Scroll wheel 4-8 jam (maks 08:00) & wheel kustom 1-60 menit
-│   ├── report_bar_chart.dart     # Grafik batang interaktif fl_chart + garis target putus-putus
 │   ├── state_placeholders.dart   # Empty, Loading, dan Error states yang informatif (R-27)
 │   └── modals/
 │       ├── sleep_music_picker_modal.dart
 │       ├── wake_alarm_picker_modal.dart
-│       ├── sleep_goal_modal.dart
 │       ├── reminder_modal.dart   # Bottom sheet pengingat tidur (wheel 1-60 menit)
-│       ├── report_period_modal.dart
 │       ├── profile_edit_modal.dart
 │       ├── device_admin_modal.dart
 │       ├── math_unlock_modal.dart
@@ -115,7 +111,6 @@ lib/
     ├── schedule_list_screen.dart
     ├── schedule_form_screen.dart
     ├── history_screen.dart
-    ├── report_screen.dart
     ├── settings_screen.dart
     ├── sleep_lock_screen.dart
     └── wake_alarm_screen.dart

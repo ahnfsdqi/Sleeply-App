@@ -253,6 +253,10 @@ class _SlideToUnlockState extends State<_SlideToUnlock> {
             .clamp(0.0, double.infinity);
         _maxOffset = maxOffset;
         if (_offset > maxOffset) _offset = maxOffset;
+        final progress = maxOffset > 0
+            ? (_offset / maxOffset).clamp(0.0, 1.0).toDouble()
+            : 0.0;
+        final labelOpacity = (1.0 - progress).clamp(0.0, 1.0).toDouble();
 
         return Semantics(
           button: true,
@@ -290,16 +294,19 @@ class _SlideToUnlockState extends State<_SlideToUnlock> {
                     padding: const EdgeInsets.symmetric(
                       horizontal: _thumbSize + _trackPadding + 6,
                     ),
-                    child: Text(
-                      'Slide to Unlock',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: 15.5,
-                        fontWeight: FontWeight.w600,
-                        letterSpacing: 0.3,
-                        color: Colors.white.withValues(alpha: 0.62),
+                    child: Opacity(
+                      opacity: labelOpacity,
+                      child: Text(
+                        'Slide to Unlock',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 15.5,
+                          fontWeight: FontWeight.w600,
+                          letterSpacing: 0.3,
+                          color: Colors.white.withValues(alpha: 0.62),
+                        ),
                       ),
                     ),
                   ),

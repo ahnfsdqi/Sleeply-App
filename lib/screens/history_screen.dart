@@ -22,7 +22,6 @@ class HistoryScreen extends StatelessWidget {
     final settings = context.watch<SettingsProvider>().settings;
     final uid = context.read<AuthProvider>().user?.uid ?? 'local-user';
     final goal = settings.sleepGoal;
-    final goalShort = DateFormatters.formatGoalShort(goal);
     final filtered = histProv.filteredRecords(goal);
 
     final Map<String, List<SleepRecord>> grouped = {};
@@ -123,22 +122,6 @@ class HistoryScreen extends StatelessWidget {
               label: 'Semua',
               active: histProv.filter == HistoryFilter.all,
               onTap: () => histProv.setFilter(HistoryFilter.all),
-            ),
-            const SizedBox(width: 8),
-            _FilterChip(
-              label: 'Target Tercapai',
-              dotColor: SleeplyColors.catGreen,
-              activeColor: SleeplyColors.catGreen,
-              active: histProv.filter == HistoryFilter.target,
-              onTap: () => histProv.setFilter(HistoryFilter.target),
-            ),
-            const SizedBox(width: 8),
-            _FilterChip(
-              label: 'Di bawah $goalShort',
-              dotColor: SleeplyColors.accentPurple,
-              activeColor: SleeplyColors.accentPurple,
-              active: histProv.filter == HistoryFilter.underGoal,
-              onTap: () => histProv.setFilter(HistoryFilter.underGoal),
             ),
             const SizedBox(width: 8),
             _FilterChip(
@@ -336,15 +319,11 @@ class _FilterChip extends StatelessWidget {
     required this.label,
     required this.active,
     required this.onTap,
-    this.dotColor,
-    this.activeColor = SleeplyColors.accentYellow,
   });
 
   final String label;
   final bool active;
   final VoidCallback onTap;
-  final Color? dotColor;
-  final Color activeColor;
 
   @override
   Widget build(BuildContext context) {
@@ -354,7 +333,9 @@ class _FilterChip extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
         decoration: BoxDecoration(
-          color: active ? activeColor : SleeplyDecorations.cardSurface(context),
+          color: active
+              ? SleeplyColors.accentYellow
+              : SleeplyDecorations.cardSurface(context),
           borderRadius: BorderRadius.circular(999),
           border: Border.all(
             color: active
@@ -366,13 +347,6 @@ class _FilterChip extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (dotColor != null) ...[
-              CircleAvatar(
-                radius: 4,
-                backgroundColor: active ? Colors.white : dotColor,
-              ),
-              const SizedBox(width: 6),
-            ],
             Text(
               label,
               style: TextStyle(

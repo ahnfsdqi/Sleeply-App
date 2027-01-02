@@ -276,6 +276,18 @@ class DeviceAdminService {
     }
   }
 
+  /// Menghapus notifikasi full-screen alarm bangun setelah pengguna
+  /// menyelesaikan geseran "Slide to Unlock".
+  Future<void> clearWakeAlarmNotification() async {
+    try {
+      await _channel.invokeMethod<void>('clearWakeAlarmNotification');
+    } on MissingPluginException {
+      // Platform non-Android tidak memiliki notifikasi alarm native.
+    } on PlatformException {
+      // Abaikan.
+    }
+  }
+
   /// Mengambil trigger alarm bangun native (cold start).
   Future<Map<String, dynamic>?> consumeWakeAlarmTrigger() async {
     try {

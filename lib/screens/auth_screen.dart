@@ -15,7 +15,6 @@ import '../theme/sleeply_theme.dart';
 import '../utils/sleep_validators.dart';
 import '../widgets/sleeply_button.dart';
 import '../widgets/sleeply_card.dart';
-import '../widgets/sleeply_mascot.dart';
 import '../widgets/sleeply_toast.dart';
 
 class AuthScreen extends StatefulWidget {
@@ -33,7 +32,7 @@ class _AuthScreenState extends State<AuthScreen> {
 
   final _nameCtrl = TextEditingController();
   final _emailCtrl = TextEditingController(
-    text: 'mahasiswa@unida.gontor.ac.id',
+    text: 'user@gmail.com',
   );
   final _passCtrl = TextEditingController();
 
@@ -167,18 +166,27 @@ class _AuthScreenState extends State<AuthScreen> {
                       children: [
                         Center(
                           child: Container(
-                            width: 64,
-                            height: 64,
+                            width: 104,
+                            height: 104,
+                            padding: const EdgeInsets.all(10),
                             decoration: BoxDecoration(
-                              color: SleeplyColors.accentYellow,
-                              borderRadius: BorderRadius.circular(18),
+                              color: SleeplyColors.surface,
+                              borderRadius: BorderRadius.circular(24),
                               border: Border.all(
                                 color: SleeplyColors.ink,
                                 width: 1.5,
                               ),
+                              boxShadow: const [
+                                BoxShadow(
+                                  color: SleeplyColors.shadowInk,
+                                  offset: Offset(3, 3),
+                                  blurRadius: 0,
+                                ),
+                              ],
                             ),
-                            child: const Center(
-                              child: SleeplyMascot(size: 48, eyesOnly: true),
+                            child: Image.asset(
+                              'assets/images/sleeply_logo.png',
+                              fit: BoxFit.contain,
                             ),
                           ),
                         ),
@@ -211,7 +219,7 @@ class _AuthScreenState extends State<AuthScreen> {
                           TextField(
                             controller: _nameCtrl,
                             decoration: const InputDecoration(
-                              hintText: 'Contoh: Galih Muhammad',
+                              hintText: 'Contoh: Username',
                             ),
                           ),
                           if (_nameError != null) ...[
@@ -237,7 +245,7 @@ class _AuthScreenState extends State<AuthScreen> {
                           controller: _emailCtrl,
                           keyboardType: TextInputType.emailAddress,
                           decoration: const InputDecoration(
-                            hintText: 'mahasiswa@unida.gontor.ac.id',
+                            hintText: 'user@gmail.com',
                           ),
                         ),
                         if (_emailError != null) ...[

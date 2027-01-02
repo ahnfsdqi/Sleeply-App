@@ -14,12 +14,10 @@ import '../providers/settings_provider.dart';
 import '../providers/sleep_session_provider.dart';
 import '../services/device_admin_service.dart';
 import '../theme/sleeply_theme.dart';
-import '../utils/date_formatters.dart';
 import '../widgets/modals/confirm_dialog.dart';
 import '../widgets/modals/device_admin_modal.dart';
 import '../widgets/modals/profile_edit_modal.dart';
 import '../widgets/modals/reminder_modal.dart';
-import '../widgets/modals/sleep_goal_modal.dart';
 import '../widgets/modals/sleep_lock_permission_modal.dart';
 import '../widgets/sleeply_button.dart';
 import '../widgets/sleeply_card.dart';
@@ -112,45 +110,6 @@ class SettingsScreen extends StatelessWidget {
           frameColor: SleeplyColors.accentBlue,
           child: Column(
             children: [
-              _SettingsActionTile(
-                icon: LucideIcons.target,
-                iconBg: SleeplyColors.accentPurple,
-                iconFg: Colors.white,
-                title: 'Target Durasi Tidur',
-                subtitle: 'Atur target durasi tidur harian (4-8 jam) untuk evaluasi otomatis.',
-                trailing: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: SleeplyColors.purplePillBg,
-                        borderRadius: BorderRadius.circular(999),
-                        border: Border.all(
-                          color: SleeplyColors.accentPurple.withValues(
-                            alpha: 0.4,
-                          ),
-                        ),
-                      ),
-                      child: Text(
-                        DateFormatters.formatGoalHours(settings.sleepGoal),
-                        style: const TextStyle(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w800,
-                          color: SleeplyColors.purplePillFg,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    const Icon(LucideIcons.chevronRight, size: 16),
-                  ],
-                ),
-                onTap: () => showSleepGoalModal(context),
-              ),
-              const SizedBox(height: 10),
               _SettingsSwitchTile(
                 icon: LucideIcons.shieldCheck,
                 iconBg: SleeplyColors.primary,
@@ -352,7 +311,7 @@ class _SleepLockPermissionSummaryTileState
       icon: LucideIcons.shieldAlert,
       iconBg: allActive ? SleeplyColors.catGreen : SleeplyColors.accentYellow,
       iconFg: SleeplyColors.ink,
-      title: 'Izin Sleep Lock (Overlay & Device Admin)',
+      title: 'Izin Sleep Lock Device Admin',
       subtitle: statusText,
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
