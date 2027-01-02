@@ -236,14 +236,7 @@ object SleepLockAlarmScheduler {
         val minute = parts[1].trim().toIntOrNull() ?: return null
         if (hour !in 0..23 || minute !in 0..59) return null
 
-        val normalizedDays = spec.days
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
-        val activeDays = if (normalizedDays.isEmpty()) {
-            listOf("Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min")
-        } else {
-            normalizedDays
-        }
+        val activeDays = activeDayLabels(spec.days)
         val leadMs = reminderMinutes * 60_000L
 
         // 0..8: bila `now` tepat sama dengan waktu pengingat hari ini, offset
@@ -282,7 +275,16 @@ object SleepLockAlarmScheduler {
         val appContext = context.applicationContext
         val alarmManager =
             appContext.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
-        if (triggerAtMs <= System.currentTimeMillis()) return
+        val now = System.currentTimeMillis()
+        // Pastikan akhir Sleep Lock selalu jatuh tepat detik ke-00 bila
+        // pemanggil mengirim milidetik di dalam menit yang masih di depan.
+        val normalizedTrigger = if (triggerAtMs % 60_000L == 0L) {
+            triggerAtMs
+        } else {
+            val floored = triggerAtMs - (triggerAtMs % 60_000L)
+            if (floored > now) floored else triggerAtMs
+        }
+        if (normalizedTrigger <= now) return
         val operation = wakeAlarmPendingIntent(
             appContext,
             scheduleId,
@@ -295,7 +297,7 @@ object SleepLockAlarmScheduler {
         )
         scheduleWithAlarmClock(
             alarmManager,
-            triggerAtMs,
+            normalizedTrigger,
             operation,
             showIntent
         )
@@ -600,14 +602,7 @@ object SleepLockAlarmScheduler {
         if (hour !in 0..23 || minute !in 0..59) return null
 
         // Bila daftar hari kosong, perlakukan sebagai setiap hari.
-        val normalizedDays = spec.days
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
-        val activeDays = if (normalizedDays.isEmpty()) {
-            listOf("Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min")
-        } else {
-            normalizedDays
-        }
+        val activeDays = activeDayLabels(spec.days)
 
         for (offset in 0..7) {
             val candidate = Calendar.getInstance().apply {
@@ -628,6 +623,31 @@ object SleepLockAlarmScheduler {
             }
         }
         return null
+    }
+
+    private val allDayLabels = setOf(
+        "Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min"
+    )
+
+    private fun activeDayLabels(days: List<String>): Set<String> {
+        val normalized = days
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+        if (normalized.isEmpty()) return allDayLabels
+        return normalized.mapNotNull { normalizeDayLabel(it) }.toSet()
+    }
+
+    private fun normalizeDayLabel(raw: String): String? {
+        return when (raw.trim().lowercase()) {
+            "sen", "senin" -> "Sen"
+            "sel", "selasa" -> "Sel"
+            "rab", "rabu" -> "Rab"
+            "kam", "kamis" -> "Kam"
+            "jum", "jumat", "jum'at" -> "Jum"
+            "sab", "sabtu" -> "Sab"
+            "min", "minggu" -> "Min"
+            else -> null
+        }
     }
 
     private fun dayLabel(calendarDay: Int): String {

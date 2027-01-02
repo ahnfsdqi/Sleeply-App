@@ -778,13 +778,13 @@ class SleepSessionProvider extends ChangeNotifier {
     if (activeSchedule == null) {
       return 'Jadwal tidur sedang nonaktif';
     }
-    final parts = activeSchedule.bedtime.split(':').map(int.parse).toList();
     final now = DateTime.now();
-    var target = DateTime(now.year, now.month, now.day, parts[0], parts[1]);
-    if (!target.isAfter(now)) {
-      target = target.add(const Duration(days: 1));
+    // Hitung target sesuai hari aktif jadwal, bukan selalu hari ini.
+    final target = activeSchedule.nextActivationAt(now);
+    if (target == null) {
+      return 'Jadwal tidur sedang nonaktif';
     }
-    final diffSec = target.difference(now).inSeconds;
+    final diffSec = max(0, target.difference(now).inSeconds);
     final hrs = (diffSec ~/ 3600).toString().padLeft(2, '0');
     final mins = ((diffSec % 3600) ~/ 60).toString().padLeft(2, '0');
     final secs = (diffSec % 60).toString().padLeft(2, '0');

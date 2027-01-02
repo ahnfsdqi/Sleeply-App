@@ -112,6 +112,36 @@ class SleepLockAlarmSchedulerTest {
     }
 
     @Test
+    fun jadwalSiangTigaPuluhLimaEmpatPuluhLimaDenganPengingatDuaMenitTepatDetikNol() {
+        // Contoh: jadwal 13:45-13:50, pengingat 2 menit → 13:43:00.000.
+        val now = ms(2026, 1, 5, 13, 0)
+        val spec = spec("13:45", listOf("Sen"))
+        assertEquals(
+            ms(2026, 1, 5, 13, 43, 0, 0),
+            SleepLockAlarmScheduler.nextReminderTriggerAt(spec, now, 2)
+        )
+        assertEquals(
+            ms(2026, 1, 5, 13, 45, 0, 0),
+            SleepLockAlarmScheduler.nextTriggerAt(spec, now)
+        )
+    }
+
+    @Test
+    fun labelHariLengkapTetapDikenaliSesuaiHariAktif() {
+        // Rabu 7 Jan 2026 10:00; jadwal hari "Jumat" 22:00.
+        val now = ms(2026, 1, 7, 10, 0)
+        val spec = spec("22:00", listOf("Jumat"))
+        assertEquals(
+            ms(2026, 1, 9, 22, 0, 0, 0),
+            SleepLockAlarmScheduler.nextTriggerAt(spec, now)
+        )
+        assertEquals(
+            ms(2026, 1, 9, 21, 45, 0, 0),
+            SleepLockAlarmScheduler.nextReminderTriggerAt(spec, now, 15)
+        )
+    }
+
+    @Test
     fun formatBedtimeTidakValidMenghasilkanNull() {
         val now = ms(2026, 1, 5, 20, 0)
         assertNull(SleepLockAlarmScheduler.nextTriggerAt(spec("25:00"), now))

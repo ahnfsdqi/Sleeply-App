@@ -325,32 +325,7 @@ class NotificationService {
   /// Memetakan label hari jadwal (Indonesia) ke [DateTime.weekday].
   @visibleForTesting
   static int? weekdayFromLabel(String label) {
-    switch (label.trim().toLowerCase()) {
-      case 'sen':
-      case 'senin':
-        return DateTime.monday;
-      case 'sel':
-      case 'selasa':
-        return DateTime.tuesday;
-      case 'rab':
-      case 'rabu':
-        return DateTime.wednesday;
-      case 'kam':
-      case 'kamis':
-        return DateTime.thursday;
-      case 'jum':
-      case 'jumat':
-      case "jum'at":
-        return DateTime.friday;
-      case 'sab':
-      case 'sabtu':
-        return DateTime.saturday;
-      case 'min':
-      case 'minggu':
-        return DateTime.sunday;
-      default:
-        return null;
-    }
+    return SleepSchedule.weekdayFromLabel(label);
   }
 
   /// Waktu kemunculan berikutnya (tepat setelah [now]) untuk hari [weekday]

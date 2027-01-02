@@ -338,15 +338,13 @@ class _SleeplyAppState extends State<SleeplyApp>
 
   @override
   Widget build(BuildContext context) {
-    final isDark = context.watch<SettingsProvider>().isDark;
-
     return MaterialApp(
       navigatorKey: _navKey,
       title: 'Sleeply',
       debugShowCheckedModeBanner: false,
+      // Sleeply selalu memakai tema terang utama tanpa opsi tema gelap.
       theme: SleeplyTheme.light(),
-      darkTheme: SleeplyTheme.dark(),
-      themeMode: isDark ? ThemeMode.dark : ThemeMode.light,
+      themeMode: ThemeMode.light,
       home: _buildCurrentScreen(),
     );
   }

@@ -94,9 +94,7 @@ class ScheduleListScreen extends StatelessWidget {
             final sleepTrack = schedProv.getTrackById(s.sleepMusicId);
             final wakeTone = schedProv.getWakeToneById(s.wakeMusicId);
             final headerBg = s.active
-                ? (Theme.of(context).brightness == Brightness.dark
-                    ? SleeplyColors.nightCardAlt
-                    : SleeplyColors.softPurpleSurface)
+                ? SleeplyColors.softPurpleSurface
                 : SleeplyDecorations.softCreamSurface(context);
 
             return Padding(
@@ -167,6 +165,21 @@ class ScheduleListScreen extends StatelessWidget {
                                         ],
                                       ),
                                 ),
+                                if (s.active) ...[
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    'Aktif berikutnya: '
+                                    '${s.nextActivationLabel(DateTime.now())}',
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .bodySmall
+                                        ?.copyWith(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w700,
+                                          color: SleeplyColors.deepPurple,
+                                        ),
+                                  ),
+                                ],
                               ],
                             ),
                           ),

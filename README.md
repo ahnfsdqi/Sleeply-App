@@ -42,7 +42,8 @@ Aplikasi ini mengintegrasikan layanan cloud Firebase untuk autentikasi dan sinkr
 - Target durasi tidur harian yang dapat diatur dalam rentang **4–8 jam**.
 - Penjadwalan Sleep Lock menggunakan **Android AlarmManager** melalui `SleepLockAlarmScheduler` dan `SleepLockAlarmReceiver`, dengan dukungan exact alarm dan fallback inexact untuk Android 12+.
 - **Foreground Service** `SleepLockGuardService` menjaga Sleep Lock tetap aktif dan mengembalikan layar Sleep Well ke depan saat layar dinyalakan atau perangkat dibuka kembali.
-- Pengingat tidur sebelum jadwal dan alarm bangun menggunakan `flutter_local_notifications` dengan zona waktu `Asia/Jakarta`.
+- Pengingat tidur sebelum jadwal dan alarm bangun menggunakan `flutter_local_notifications` dengan zona waktu `Asia/Jakarta`, dijadwalkan tepat detik ke-00 pada hari aktif (mis. jadwal 13:45–13:50 dengan pengingat 2 menit → pengingat 13:43:00 dan akhir Sleep Lock 13:50:00).
+- Kartu jadwal aktif di Dashboard dan layar Jadwal menampilkan info **Aktif berikutnya** sesuai hari aktif, mis. `Aktif berikutnya: Hari ini, 13:45` atau `Aktif berikutnya: Sen, 13:45`.
 - Pengaturan pengingat tidur melalui bottom sheet **Notifikasi Pengingat** dengan wheel picker 1–60 menit sebelum Sleep Lock.
 
 ### 3. Layar Kunci "Sleep Well" & Device Admin
@@ -80,7 +81,7 @@ Aplikasi ini mengintegrasikan layanan cloud Firebase untuk autentikasi dan sinkr
 
 ### 6. Personalisasi & Pengalaman Pengguna
 
-- Tema terang dan gelap dengan palet warna serta tipografi **Plus Jakarta Sans** dan **DM Sans** melalui Google Fonts.
+- Tema terang utama (tanpa opsi tema gelap) dengan palet warna serta tipografi **Plus Jakarta Sans** dan **DM Sans** melalui Google Fonts.
 - Maskot dan komponen UI kustom Sleeply, termasuk kartu bergaya *hard shadow*, tombol pill, navigasi mengambang, dan animasi transisi.
 - Pengaturan target tidur, notifikasi & alarm, izin sistem, profil pengguna, serta panduan penggunaan aplikasi.
 - Onboarding interaktif dan layar splash untuk memperkenalkan alur Sleeply kepada pengguna baru.

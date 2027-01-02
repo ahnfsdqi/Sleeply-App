@@ -19,13 +19,6 @@ class SleeplyColors {
 
   static const Color catGreen = Color(0xFF22C55E);
 
-  static const Color nightBg = Color(0xFF121212);
-  static const Color nightSurface = Color(0xFF1C1C1E);
-  static const Color nightCardAlt = Color(0xFF232634);
-  static const Color nightInk = Color(0xFFF4F4F8);
-  static const Color nightMuted = Color(0xFFA1A1AA);
-  static const Color nightBorder = Color(0xFF3F3F46);
-
   static const Color successBg = Color(0xFFDCFCE7);
   static const Color successFg = Color(0xFF15803D);
   static const Color purplePillBg = Color(0xFFF3E8FF);
@@ -110,45 +103,6 @@ class SleeplyTheme {
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(16),
           borderSide: const BorderSide(color: SleeplyColors.primary, width: 2.0),
-        ),
-      ),
-    );
-  }
-
-  static ThemeData dark() {
-    final base = ThemeData.dark(useMaterial3: true);
-    return base.copyWith(
-      scaffoldBackgroundColor: SleeplyColors.nightBg,
-      colorScheme: const ColorScheme.dark(
-        primary: SleeplyColors.primary,
-        secondary: SleeplyColors.accentYellow,
-        tertiary: SleeplyColors.accentBlue,
-        surface: SleeplyColors.nightSurface,
-        onPrimary: SleeplyColors.ink,
-        onSecondary: SleeplyColors.ink,
-        onSurface: SleeplyColors.nightInk,
-        error: SleeplyColors.primary,
-      ),
-      textTheme: _buildTextTheme(
-        base.textTheme,
-        SleeplyColors.nightInk,
-        SleeplyColors.nightMuted,
-      ),
-      inputDecorationTheme: InputDecorationTheme(
-        filled: true,
-        fillColor: SleeplyColors.nightSurface,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(16),
-          borderSide: const BorderSide(color: SleeplyColors.nightBorder, width: 1.5),
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(16),
-          borderSide: const BorderSide(color: SleeplyColors.nightBorder, width: 1.5),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(16),
-          borderSide: const BorderSide(color: SleeplyColors.accentYellow, width: 2.0),
         ),
       ),
     );

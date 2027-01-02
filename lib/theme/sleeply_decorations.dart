@@ -12,18 +12,15 @@ class SleeplyTexturedBackground extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Stack(
       children: [
-        Positioned.fill(
-          child: ColoredBox(
-            color: isDark ? SleeplyColors.nightBg : SleeplyColors.cream,
-          ),
+        const Positioned.fill(
+          child: ColoredBox(color: SleeplyColors.cream),
         ),
-        Positioned.fill(
+        const Positioned.fill(
           child: IgnorePointer(
             child: CustomPaint(
-              painter: _DotGridAndGlowPainter(isDark: isDark),
+              painter: _DotGridAndGlowPainter(),
             ),
           ),
         ),
@@ -34,9 +31,7 @@ class SleeplyTexturedBackground extends StatelessWidget {
 }
 
 class _DotGridAndGlowPainter extends CustomPainter {
-  const _DotGridAndGlowPainter({required this.isDark});
-
-  final bool isDark;
+  const _DotGridAndGlowPainter();
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -45,7 +40,7 @@ class _DotGridAndGlowPainter extends CustomPainter {
         center: const Alignment(-0.76, -0.92),
         radius: 0.85,
         colors: [
-          SleeplyColors.accentPurple.withValues(alpha: isDark ? 0.22 : 0.16),
+          SleeplyColors.accentPurple.withValues(alpha: 0.16),
           SleeplyColors.accentPurple.withValues(alpha: 0.0),
         ],
       ).createShader(Offset.zero & size);
@@ -56,16 +51,14 @@ class _DotGridAndGlowPainter extends CustomPainter {
         center: const Alignment(0.76, -0.84),
         radius: 0.85,
         colors: [
-          SleeplyColors.accentYellow.withValues(alpha: isDark ? 0.12 : 0.20),
+          SleeplyColors.accentYellow.withValues(alpha: 0.20),
           SleeplyColors.accentYellow.withValues(alpha: 0.0),
         ],
       ).createShader(Offset.zero & size);
     canvas.drawRect(Offset.zero & size, yellowGlow);
 
     final dotPaint = Paint()
-      ..color = isDark
-          ? Colors.white.withValues(alpha: 0.08)
-          : SleeplyColors.shadowInk.withValues(alpha: 0.11);
+      ..color = SleeplyColors.shadowInk.withValues(alpha: 0.11);
 
     const step = 16.0;
     for (double y = 0; y < size.height; y += step) {
@@ -76,8 +69,7 @@ class _DotGridAndGlowPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _DotGridAndGlowPainter oldDelegate) =>
-      oldDelegate.isDark != isDark;
+  bool shouldRepaint(covariant _DotGridAndGlowPainter oldDelegate) => false;
 }
 
 class SleeplyDecorations {
@@ -99,41 +91,17 @@ class SleeplyDecorations {
 
   static BorderRadius get roundCardRadius => BorderRadius.circular(24);
 
-  static Color cardSurface(BuildContext context) {
-    return Theme.of(context).brightness == Brightness.dark
-        ? SleeplyColors.nightSurface
-        : SleeplyColors.surface;
-  }
+  static Color cardSurface(BuildContext context) => SleeplyColors.surface;
 
-  static Color softCreamSurface(BuildContext context) {
-    return Theme.of(context).brightness == Brightness.dark
-        ? SleeplyColors.nightCardAlt
-        : SleeplyColors.cream;
-  }
+  static Color softCreamSurface(BuildContext context) => SleeplyColors.cream;
 
-  static Color borderColor(BuildContext context) {
-    return Theme.of(context).brightness == Brightness.dark
-        ? SleeplyColors.nightBorder
-        : SleeplyColors.ink;
-  }
+  static Color borderColor(BuildContext context) => SleeplyColors.ink;
 
-  static Color shadowColor(BuildContext context) {
-    return Theme.of(context).brightness == Brightness.dark
-        ? Colors.black
-        : SleeplyColors.shadowInk;
-  }
+  static Color shadowColor(BuildContext context) => SleeplyColors.shadowInk;
 
-  static Color inkColor(BuildContext context) {
-    return Theme.of(context).brightness == Brightness.dark
-        ? SleeplyColors.nightInk
-        : SleeplyColors.ink;
-  }
+  static Color inkColor(BuildContext context) => SleeplyColors.ink;
 
-  static Color mutedColor(BuildContext context) {
-    return Theme.of(context).brightness == Brightness.dark
-        ? SleeplyColors.nightMuted
-        : SleeplyColors.muted;
-  }
+  static Color mutedColor(BuildContext context) => SleeplyColors.muted;
 
   static BoxDecoration hardShadowCard(
     BuildContext context, {

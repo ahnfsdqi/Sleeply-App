@@ -1,3 +1,5 @@
+import '../utils/date_formatters.dart';
+
 class SleepSchedule {
   const SleepSchedule({
     required this.id,
@@ -30,6 +32,87 @@ class SleepSchedule {
   final String wakeMusicId;
   final bool active;
   final int? updatedAtMs;
+
+  /// Memetakan label hari Indonesia (singkat maupun lengkap) ke
+  /// [DateTime.weekday]. Mengembalikan null bila label tidak dikenal.
+  static int? weekdayFromLabel(String label) {
+    switch (label.trim().toLowerCase()) {
+      case 'sen':
+      case 'senin':
+        return DateTime.monday;
+      case 'sel':
+      case 'selasa':
+        return DateTime.tuesday;
+      case 'rab':
+      case 'rabu':
+        return DateTime.wednesday;
+      case 'kam':
+      case 'kamis':
+        return DateTime.thursday;
+      case 'jum':
+      case 'jumat':
+      case "jum'at":
+        return DateTime.friday;
+      case 'sab':
+      case 'sabtu':
+        return DateTime.saturday;
+      case 'min':
+      case 'minggu':
+        return DateTime.sunday;
+      default:
+        return null;
+    }
+  }
+
+  /// True bila jadwal aktif pada hari [date]. Daftar hari kosong
+  /// diperlakukan sebagai setiap hari (sama seperti penjadwal native).
+  bool isActiveOn(DateTime date) {
+    final normalized = days
+        .map((day) => day.trim())
+        .where((day) => day.isNotEmpty)
+        .toList(growable: false);
+    if (normalized.isEmpty) return true;
+    return normalized.any(
+      (label) => weekdayFromLabel(label) == date.weekday,
+    );
+  }
+
+  /// Waktu aktivasi berikutnya tepat setelah [now] pada hari aktif jadwal,
+  /// dengan detik dan milidetik 0.
+  DateTime? nextActivationAt(DateTime now) {
+    final parts = bedtime.split(':');
+    if (parts.length != 2) return null;
+    final hour = int.tryParse(parts[0].trim());
+    final minute = int.tryParse(parts[1].trim());
+    if (hour == null || minute == null) return null;
+    if (hour < 0 || hour > 23 || minute < 0 || minute > 59) return null;
+
+    for (var offset = 0; offset <= 7; offset++) {
+      final candidate = DateTime(
+        now.year,
+        now.month,
+        now.day + offset,
+        hour,
+        minute,
+      );
+      if (!candidate.isAfter(now)) continue;
+      if (isActiveOn(candidate)) return candidate;
+    }
+    return null;
+  }
+
+  /// Label ringkas untuk info "Aktif berikutnya", mis. `Hari ini, 13:45` atau
+  /// `Sen, 13:45`.
+  String nextActivationLabel(DateTime now) {
+    final next = nextActivationAt(now);
+    if (next == null) return 'Tidak ada hari aktif';
+    final isToday =
+        next.year == now.year && next.month == now.month && next.day == now.day;
+    final dayLabel = isToday ? 'Hari ini' : DateFormatters.shortWeekday(next);
+    final hh = next.hour.toString().padLeft(2, '0');
+    final mm = next.minute.toString().padLeft(2, '0');
+    return '$dayLabel, $hh:$mm';
+  }
 
   SleepSchedule copyWith({
     String? id,

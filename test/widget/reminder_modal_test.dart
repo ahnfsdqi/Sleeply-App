@@ -188,4 +188,22 @@ void main() {
       expect(fakePlugin.requestNotificationsPermissionCalls, greaterThan(0));
     },
   );
+
+  testWidgets(
+    'Kartu Tema Tampilan tidak lagi tersedia di layar Pengaturan',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(buildSettingsApp());
+      await tester.pumpAndSettle();
+
+      expect(find.text('Tema Tampilan'), findsNothing);
+      expect(find.textContaining('Mode Terang'), findsNothing);
+      expect(find.textContaining('Mode Gelap'), findsNothing);
+      expect(find.text('Notifikasi Pengingat'), findsOneWidget);
+    },
+  );
 }

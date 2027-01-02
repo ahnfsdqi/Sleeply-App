@@ -58,7 +58,7 @@ lib/
 ├── main.dart
 ├── app.dart
 ├── theme/
-│   ├── sleeply_theme.dart        # Palet warna, tipografi, light & dark theme
+│   ├── sleeply_theme.dart        # Palet warna, tipografi, tema terang utama
 │   └── sleeply_decorations.dart  # Dot-grid background painter, hard-shadow cards (1.5px ink + 3px offset)
 ├── models/
 │   ├── user_profile.dart

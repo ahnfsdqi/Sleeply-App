@@ -80,9 +80,8 @@ class _WheelDurationPickerState extends State<WheelDurationPicker> {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final boxBg = isDark ? const Color(0xFF14161F) : const Color(0xFFF3F4F6);
-    final bandBg = isDark ? SleeplyColors.nightCardAlt : SleeplyColors.surface;
+    const boxBg = Color(0xFFF3F4F6);
+    const bandBg = SleeplyColors.surface;
     final ink = SleeplyDecorations.inkColor(context);
 
     return Container(
@@ -230,9 +229,8 @@ class _WheelMinutesPickerState extends State<WheelMinutesPicker> {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final boxBg = isDark ? const Color(0xFF14161F) : const Color(0xFFF3F4F6);
-    final bandBg = isDark ? SleeplyColors.nightCardAlt : SleeplyColors.surface;
+    const boxBg = Color(0xFFF3F4F6);
+    const bandBg = SleeplyColors.surface;
     final ink = SleeplyDecorations.inkColor(context);
 
     return Container(

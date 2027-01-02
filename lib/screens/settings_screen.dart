@@ -236,32 +236,6 @@ class SettingsScreen extends StatelessWidget {
                 onTap: () => showReminderModal(context),
               ),
               const SizedBox(height: 10),
-              _SettingsSwitchTile(
-                icon: settings.isDark ? LucideIcons.moon : LucideIcons.sun,
-                iconBg: settings.isDark
-                    ? SleeplyColors.accentPurple
-                    : SleeplyColors.accentYellow,
-                iconFg: settings.isDark ? Colors.white : SleeplyColors.ink,
-                title: 'Tema Tampilan',
-                subtitle: settings.isDark
-                    ? 'Mode Gelap aktif - Nyaman untuk mata di malam hari.'
-                    : 'Mode Terang aktif - Nyaman untuk siang hari.',
-                value: settings.isDark,
-                activeTrackColor: SleeplyColors.accentPurple,
-                onChanged: (_) async {
-                  await settingsProv.toggleTheme();
-
-                  if (context.mounted) {
-                    showSleeplyToast(
-                      context,
-                      settingsProv.isDark
-                          ? 'Mode Gelap diaktifkan'
-                          : 'Mode Terang diaktifkan',
-                    );
-                  }
-                },
-              ),
-              const SizedBox(height: 10),
               _SettingsActionTile(
                 icon: LucideIcons.bookOpen,
                 iconBg: SleeplyColors.primary,
@@ -500,7 +474,6 @@ class _SettingsSwitchTile extends StatelessWidget {
     required this.subtitle,
     required this.value,
     required this.onChanged,
-    this.activeTrackColor = SleeplyColors.catGreen,
   });
 
   final IconData icon;
@@ -510,7 +483,6 @@ class _SettingsSwitchTile extends StatelessWidget {
   final String subtitle;
   final bool value;
   final ValueChanged<bool> onChanged;
-  final Color activeTrackColor;
 
   @override
   Widget build(BuildContext context) {
@@ -553,7 +525,7 @@ class _SettingsSwitchTile extends StatelessWidget {
           SleeplySwitch(
             value: value,
             semanticLabel: title,
-            activeTrackColor: activeTrackColor,
+            activeTrackColor: SleeplyColors.catGreen,
             onChanged: onChanged,
           ),
         ],

@@ -78,9 +78,7 @@ class ReportScreen extends StatelessWidget {
               Expanded(
                 child: SleeplyCard(
                   roundedUniform: true,
-                  color: Theme.of(context).brightness == Brightness.dark
-                      ? SleeplyColors.nightCardAlt
-                      : SleeplyColors.softBlueSurface,
+                  color: SleeplyColors.softBlueSurface,
                   padding: const EdgeInsets.all(14),
                   child: Column(
                     children: [
@@ -153,9 +151,7 @@ class ReportScreen extends StatelessWidget {
               Expanded(
                 child: SleeplyCard(
                   roundedUniform: true,
-                  color: Theme.of(context).brightness == Brightness.dark
-                      ? SleeplyColors.nightCardAlt
-                      : SleeplyColors.softPurpleSurface,
+                  color: SleeplyColors.softPurpleSurface,
                   padding: const EdgeInsets.all(14),
                   child: Column(
                     children: [

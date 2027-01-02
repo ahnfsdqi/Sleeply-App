@@ -148,6 +148,19 @@ class DashboardScreen extends StatelessWidget {
                               fontWeight: FontWeight.w600,
                             ),
                       ),
+                      if (activeSched != null) ...[
+                        const SizedBox(height: 3),
+                        Text(
+                          'Aktif berikutnya: '
+                          '${activeSched.nextActivationLabel(DateTime.now())}',
+                          style: Theme.of(context).textTheme.bodySmall
+                              ?.copyWith(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: SleeplyColors.deepPurple,
+                              ),
+                        ),
+                      ],
                       const SizedBox(height: 10),
                       Container(
                         padding: const EdgeInsets.symmetric(

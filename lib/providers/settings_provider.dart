@@ -14,7 +14,6 @@ class SettingsProvider extends ChangeNotifier {
   AppSettings _settings;
 
   AppSettings get settings => _settings;
-  bool get isDark => _settings.isDark;
 
   Future<void> syncSystemAdminStatus() async {
     final active = await _deviceAdminService.isAdminActive(
@@ -38,14 +37,6 @@ class SettingsProvider extends ChangeNotifier {
   Future<void> disableDeviceAdmin() async {
     await _deviceAdminService.removeAdminPermission();
     _settings = _settings.copyWith(deviceAdmin: false);
-    await _cache.saveSettings(_settings);
-    notifyListeners();
-  }
-
-  Future<void> toggleTheme() async {
-    _settings = _settings.copyWith(
-      themeMode: _settings.isDark ? 'light' : 'dark',
-    );
     await _cache.saveSettings(_settings);
     notifyListeners();
   }

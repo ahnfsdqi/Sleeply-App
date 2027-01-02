@@ -145,6 +145,35 @@ void main() {
       expect(targets.wakeTarget, tz.TZDateTime(jakarta, 2026, 1, 5, 14, 0));
     });
 
+    test(
+      'jadwal siang 13:45-13:50 dengan pengingat 2 menit: pengingat 13:43 dan alarm bangun 13:50 tepat detik ke-00',
+      () {
+        // Senin 5 Jan 2026 pukul 12:00 WIB.
+        final now = tz.TZDateTime(jakarta, 2026, 1, 5, 12, 0);
+
+        final targets = NotificationService.resolveScheduleTargets(
+          bedtimeWeekday: DateTime.monday,
+          bedMinutes: 13 * 60 + 45,
+          wakeMinutes: 13 * 60 + 50,
+          reminderMinutes: 2,
+          now: now,
+        );
+
+        expect(
+          targets.reminderTarget,
+          tz.TZDateTime(jakarta, 2026, 1, 5, 13, 43),
+        );
+        expect(
+          targets.wakeTarget,
+          tz.TZDateTime(jakarta, 2026, 1, 5, 13, 50),
+        );
+        for (final target in [targets.reminderTarget, targets.wakeTarget]) {
+          expect(target.second, 0);
+          expect(target.millisecond, 0);
+        }
+      },
+    );
+
     test('nextWeekdayAt mengembalikan kemunculan tepat setelah now', () {
       final now = tz.TZDateTime(jakarta, 2026, 1, 5, 12, 0);
 
@@ -207,6 +236,7 @@ void main() {
           expect(call.scheduledDate.hour, 5);
           expect(call.scheduledDate.minute, 0);
           expect(call.scheduledDate.second, 0);
+          expect(call.scheduledDate.millisecond, 0);
         }
 
         // Senin tidur -> alarm bangun Selasa; Rabu tidur -> alarm bangun Kamis.
